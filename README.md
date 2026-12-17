@@ -7,9 +7,21 @@ Hermes Desktop 的两个小东西（单文件 ESM，无构建步骤）：
 | `quiet/` | **Quiet** 主题 | 极简灰阶 + 克制的 emerald 点缀；JetBrains Mono；亮/暗双模式（`THEMES_AREA` 注册） |
 | `auto-fold/` | **auto-fold** 侧栏折叠插件 | 任何时刻只展开「当前对话所属 agent」的卡片，其它 agent 卡片折叠（手动点开别的会立刻折回） |
 
-## 安装
+## 安装（从 GitHub）
 
-Hermes Desktop 会热加载 `$HERMES_HOME/desktop-plugins/<name>/plugin.js`（默认 `~/.hermes/desktop-plugins/`）：
+Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 + 子目录：
+
+- 主题：`chenweil/hermes-quiet-theme#quiet`
+- 侧栏折叠：`chenweil/hermes-quiet-theme#auto-fold`
+
+或一键链接（Deep Link，会弹确认对话框，Desktop 组件打勾确认后才装）：
+
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23quiet`
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23auto-fold`
+
+装完落在 `~/.hermes/desktop-plugins/<name>/`（热加载）。
+
+也可以手动（会失去 Git 安装来源记录）：
 
 ```bash
 cp -R quiet auto-fold ~/.hermes/desktop-plugins/
