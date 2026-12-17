@@ -44,11 +44,11 @@ cp -R quiet auto-fold work-fold ~/.hermes/desktop-plugins/
 
 ## work-fold 行为
 
-- 只处理**正在跑的 turn**（`[data-message-streaming="true"]` 的 response group）：把 `aui_thinking-disclosure`（思考）、`tool-block`（工具/命令行）、`aui_turn-activity`（正在运行 …）折叠，整组变成一行 `Working ▸`。
+- 只处理**正在跑的 turn**（group 内有 `data-message-streaming="true"`、`aui_response-loading` 或 active 的 `aui_turn-activity`）：把 `aui_thinking-disclosure`（思考）、`tool-block`（工具/命令行）、`aui_response-loading`（正在等待…）、`aui_turn-activity`（正在运行 …）折叠，整组变成一行 `Working ▸`。**等首 token 阶段也显示 Working**（之前这段只有「正在等待 …」/空白）。
 - 点 `Working` → 展开，灰色过程行原样显示；再点折回。展开状态只记在当前打开的这轮上（内存 WeakSet，不落盘）。
 - 用户要操作的卡片（审批、clarify、图片、delegate、set_theme…）用的是各自的 data-slot，不隐藏。
-- turn 结束（streaming marker 消失）→ 插件撤掉 `data-work-fold` 属性和自己的 `Working` 行，交还 app 自带的「已工作 X」折叠（它本来就折已完成 turn 的 work）。
-- 实现：`MutationObserver`（childList + 监听 `data-message-streaming` 属性）；点击用 document 捕获阶段的委托监听；样式 `<style id="work-fold-style">` 注入。
+- turn 结束（streaming marker 消失、ticker 变 idle）→ 插件撤掉 `data-work-fold` 属性和自己的 `Working` 行，交还 app 自带的「已工作 X」折叠（它本来就折已完成 turn 的 work）。
+- 实现：`MutationObserver`（childList + 监听 `data-message-streaming`、`data-state` 属性）；点击用 document 捕获阶段的委托监听；样式 `<style id="work-fold-style">` 注入。
 
 ### 注意
 

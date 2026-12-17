@@ -4,13 +4,17 @@
 // Contract used (app DOM, from the desktop source at this commit):
 //   [data-slot="aui_response-group"]       one response block
 //   [data-message-streaming="true"]        sits on the StreamingMarker inside a message that is still running
+//   [data-slot="aui_response-loading"]     the "waiting for the first token" row (placeholder message)
+//   [data-slot="aui_turn-activity"]        the live activity ticker (current command / wait)
 //   [data-slot="aui_thinking-disclosure"]  a thinking row (one per reasoning block)
 //   [data-slot="tool-block"]               a tool row / tool run group
-//   [data-slot="aui_turn-activity"]        the live activity ticker (current command / wait)
 //
-// While a response group is live and holds at least one process row, the plugin
-// puts data-work-fold="collapsed|open" on the group (CSS hides the rows unless
-// open) and prepends its own summary line (data-slot="work-fold-summary").
+// While a response group is live (a message still running, or one of the wait
+// rows above — that covers the wait before the first token, when there are no
+// process rows yet) the plugin puts data-work-fold="collapsed|open" on the
+// group and prepends its own summary line (data-slot="work-fold-summary").
+// CSS hides the rows unless open; a live group with no rows yet shows just the
+// "Working" line instead of the app's "waiting for …" row.
 // Once the turn settles, the marker goes away, the attribute + summary are
 // removed, and the app's own "Worked for …" fold takes over.
 // Cards the user must act on (approvals, clarify, image, …) use their own
@@ -18,7 +22,6 @@
 const ROOT_ATTR = 'data-work-fold'
 const SUMMARY_SLOT = 'work-fold-summary'
 const STYLE_ID = 'work-fold-style'
-const ROW_SELECTOR = '[data-slot="aui_thinking-disclosure"], [data-slot="tool-block"]'
 
 const SUMMARY_HTML =
   '<button type="button" class="wf-toggle" aria-expanded="false">' +
@@ -30,6 +33,7 @@ const SUMMARY_HTML =
 const CSS = `
 [${ROOT_ATTR}="collapsed"] [data-slot="aui_thinking-disclosure"],
 [${ROOT_ATTR}="collapsed"] [data-slot="tool-block"],
+[${ROOT_ATTR}="collapsed"] [data-slot="aui_response-loading"],
 [${ROOT_ATTR}="collapsed"] [data-slot="aui_turn-activity"] { display: none !important; }
 
 [data-slot="${SUMMARY_SLOT}"] { display: flex; min-width: 0; }
@@ -99,9 +103,14 @@ export default {
       let openCount = 0
 
       for (const group of groups) {
-        const running = Boolean(group.querySelector('[data-message-streaming="true"]'))
-        const rows = group.querySelectorAll(ROW_SELECTOR)
-        const wanted = running && rows.length > 0
+        // A live group: a message still streaming, or a wait row (the app's own
+        // "waiting for …" placeholder / activity ticker) before any row exists.
+        const running = Boolean(
+          group.querySelector(
+            '[data-message-streaming="true"], [data-slot="aui_response-loading"], [data-slot="aui_turn-activity"][data-state="active"]'
+          )
+        )
+        const wanted = running
         const summary = summaryOf(group)
 
         if (!wanted) {
@@ -194,7 +203,7 @@ export default {
 
     observer.observe(document.body, {
       attributes: true,
-      attributeFilter: ['data-message-streaming'],
+      attributeFilter: ['data-message-streaming', 'data-state'],
       childList: true,
       subtree: true
     })
