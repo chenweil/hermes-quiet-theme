@@ -1,11 +1,12 @@
 # hermes-quiet-theme
 
-Hermes Desktop 的两个小东西（单文件 ESM，无构建步骤）：
+Hermes Desktop 的三个小东西（单文件 ESM，无构建步骤）：
 
 | 目录 | 是什么 | 作用 |
 |---|---|---|
 | `quiet/` | **Quiet** 主题 | 极简灰阶 + 克制的 emerald 点缀；JetBrains Mono；亮/暗双模式（`THEMES_AREA` 注册） |
 | `auto-fold/` | **auto-fold** 侧栏折叠插件 | 任何时刻只展开「当前对话所属 agent」的卡片，其它 agent 卡片折叠（手动点开别的会立刻折回） |
+| `work-fold/` | **work-fold** 过程折叠插件 | 正在跑的 turn，思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；turn 结束交给 app 自己的「已工作 X」折叠 |
 
 ## 安装（从 GitHub）
 
@@ -13,24 +14,26 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 
 - 主题：`chenweil/hermes-quiet-theme#quiet`
 - 侧栏折叠：`chenweil/hermes-quiet-theme#auto-fold`
+- 过程折叠：`chenweil/hermes-quiet-theme#work-fold`
 
 或一键链接（Deep Link，会弹确认对话框，Desktop 组件打勾确认后才装）：
 
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23quiet`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23auto-fold`
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23work-fold`
 
 装完落在 `~/.hermes/desktop-plugins/<name>/`（热加载）。
 
 也可以手动（会失去 Git 安装来源记录）：
 
 ```bash
-cp -R quiet auto-fold ~/.hermes/desktop-plugins/
+cp -R quiet auto-fold work-fold ~/.hermes/desktop-plugins/
 ```
 
 然后 ⌘K → **Reload desktop plugins**（新文件夹通常也会被目录 watch 自动发现）。
 
 - 主题：设置 → 外观 → 主题 → 选 **Quiet**。
-- auto-fold 默认启用（`defaultEnabled` 默认 true），无需额外设置。
+- auto-fold / work-fold 默认启用（`defaultEnabled` 默认 true），无需额外设置。
 
 ## auto-fold 行为
 
@@ -39,7 +42,15 @@ cp -R quiet auto-fold ~/.hermes/desktop-plugins/
 - 切换对话 → 焦点变化 → 自动对齐。
 - 实现：`host.state.focusedStoredSessionId` 订阅 + `MutationObserver`，通过侧栏的 `data-slot` 契约（`agent-group` / `agent-heading` 内 `button[aria-expanded]:not([aria-haspopup])`，即折叠开关，不是 Radix 的菜单触发器）点按钮，走 app 自己的 onToggle → 持久化到 `$sidebarAgentExpanded`。
 
+## work-fold 行为
+
+- 只处理**正在跑的 turn**（`[data-message-streaming="true"]` 的 response group）：把 `aui_thinking-disclosure`（思考）、`tool-block`（工具/命令行）、`aui_turn-activity`（正在运行 …）折叠，整组变成一行 `Working ▸`。
+- 点 `Working` → 展开，灰色过程行原样显示；再点折回。展开状态只记在当前打开的这轮上（内存 WeakSet，不落盘）。
+- 用户要操作的卡片（审批、clarify、图片、delegate、set_theme…）用的是各自的 data-slot，不隐藏。
+- turn 结束（streaming marker 消失）→ 插件撤掉 `data-work-fold` 属性和自己的 `Working` 行，交还 app 自带的「已工作 X」折叠（它本来就折已完成 turn 的 work）。
+- 实现：`MutationObserver`（childList + 监听 `data-message-streaming` 属性）；点击用 document 捕获阶段的委托监听；样式 `<style id="work-fold-style">` 注入。
+
 ### 注意
 
-- `auto-fold` 依赖 Hermes Desktop 的 DOM 契约（`data-slot="agent-group"`、`aria-current`、`aria-expanded`），app 升级后若改动可能失效。
+- 两个折叠插件都依赖 Hermes Desktop 的 DOM 契约（`data-slot` / `aria-current` / `aria-expanded` / `data-message-streaming`），app 升级后若改动可能失效。
 - 想临时展开别的 agent 的旧对话：用搜索 / Pinned 区，或点该 agent 的卡片头（开新对话即切换焦点）。想要「只在切换对话时对齐」的宽松模式，把 `sync()` 里的 `shouldBeOpen` 目标改成仅响应 focus 变化的批量折叠即可。
