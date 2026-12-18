@@ -79,6 +79,16 @@ const browserTabOpen = () => {
   return found
 }
 
+const STYLE_ID = 'panel-width-style'
+const STYLE_TEXT = `
+[style*="--developer-tool-panel-width"] {
+  transition: flex-basis 280ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*="--developer-tool-panel-width"] { transition: none; }
+}
+`
+
 export default {
   id: 'panel-width',
   name: 'Panel width: narrow side panel, widen while the Browser is open',
@@ -115,6 +125,11 @@ export default {
       }
     }
 
+    const style = document.createElement('style')
+    style.id = STYLE_ID
+    style.textContent = STYLE_TEXT
+    document.head.appendChild(style)
+
     apply()
 
     const timer = setInterval(apply, POLL_MS)
@@ -122,6 +137,7 @@ export default {
     ctx.onDispose(() => {
       disposed = true
       clearInterval(timer)
+      try { document.getElementById(STYLE_ID)?.remove() } catch {}
 
       try {
         document.documentElement.style.removeProperty(WIDTH_VAR)

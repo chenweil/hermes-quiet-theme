@@ -100,3 +100,4 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 - 插件每 500ms 读一次 `hermes.desktop.layoutTree.v2*.portal.simple`：树的任何 group 的 `panes` 里有 `preview-tile:url:*`（Browser 标签）→ 把变量设成 `820px`（并写 localStorage `hermes.desktop.developerToolPanelWidth`）；否则 → `280px`（17.5rem，Overview 面板的 minWidth，也就是能拖到的最窄值）。
 - 只在「模式」变化（narrow ↔ wide）时写一次；用户手动拖过的宽度在下一次模式切换前保留。
 - 效果：默认最窄；点 tab 条的 `+` 开了 Browser → 820px；关掉 Browser 只剩 Overview → 自动缩回 280px。
+- 宽度变化带 280ms ease 动画：插件注入一条 CSS `[style*="--developer-tool-panel-width"] { transition: flex-basis 280ms cubic-bezier(...) }`（那个 track 的 inline style 里就是 `flex: 0 1 var(--developer-tool-panel-width, …)`，所以改 CSS 变量就会自动过渡）；`prefers-reduced-motion` 下禁用动画。
