@@ -1,27 +1,31 @@
-// work-fold — a running turn shows ONE "Working" line; its thinking and tool
-// rows fold behind it (click the line to see them).
+// work-fold — a turn's thinking and tool rows fold into ONE "Working" line.
+// While the turn runs it is a fold of our own; after it settles the same line
+// proxies the app's own "Worked for …" fold (hidden) so the look stays the
+// same: one "Working" line, click to see the original process rows.
 //
 // Contract used (app DOM, from the desktop source at this commit):
-//   [data-slot="aui_response-group"]       one response block
-//   [data-message-streaming="true"]        sits on the StreamingMarker inside a message that is still running
-//   [data-slot="aui_response-loading"]     the "waiting for the first token" row (placeholder message)
-//   [data-slot="aui_turn-activity"]        the live activity ticker (current command / wait)
-//   [data-slot="aui_thinking-disclosure"]  a thinking row (one per reasoning block)
-//   [data-slot="tool-block"]               a tool row / tool run group
+//   [data-slot="aui_response-group"]        one response block
+//   [data-message-streaming="true"]         sits on the StreamingMarker inside a message that is still running
+//   [data-slot="aui_response-loading"]      the "waiting for the first token" row (placeholder message)
+//   [data-slot="aui_turn-activity"]         the live activity ticker (current command / wait)
+//   [data-slot="aui_thinking-disclosure"]   a thinking row (one per reasoning block)
+//   [data-slot="tool-block"]                a tool row / tool run group
+//   [data-slot="aui_turn-work-summary"]     the app's own summary line of a finished turn ("Worked for …"),
+//                                           holding a button[aria-expanded] (data-slot="disclosure-row-toggle")
 //
-// While a response group is live (a message still running, or one of the wait
-// rows above — that covers the wait before the first token, when there are no
-// process rows yet) the plugin puts data-work-fold="collapsed|open" on the
-// group and prepends its own summary line (data-slot="work-fold-summary").
-// CSS hides the rows unless open; a live group with no rows yet shows just the
-// "Working" line instead of the app's "waiting for …" row.
-// Once the turn settles, the marker goes away, the attribute + summary are
-// removed, and the app's own "Worked for …" fold takes over.
+// LIVE group: data-work-fold="collapsed|open" + a prepended summary line
+// (data-slot="work-fold-summary"); CSS hides the process rows unless open.
+// SETTLED group (has the app's TurnWorkSummary): the app summary is hidden by
+// CSS, our summary line stands in its place, and clicking it calls .click() on
+// the app's own toggle so the app's fold state stays the single source of
+// truth (aria-expanded on the app button drives our open/collapsed state).
 // Cards the user must act on (approvals, clarify, image, …) use their own
 // data-slots and are NOT hidden.
 const ROOT_ATTR = 'data-work-fold'
 const SUMMARY_SLOT = 'work-fold-summary'
 const STYLE_ID = 'work-fold-style'
+const APP_SUMMARY = '[data-slot="aui_turn-work-summary"]'
+const PROCESS_ROWS = '[data-slot="aui_thinking-disclosure"], [data-slot="tool-block"]'
 
 const SUMMARY_HTML =
   '<button type="button" class="wf-toggle" aria-expanded="false">' +
@@ -35,6 +39,8 @@ const CSS = `
 [${ROOT_ATTR}="collapsed"] [data-slot="tool-block"],
 [${ROOT_ATTR}="collapsed"] [data-slot="aui_response-loading"],
 [${ROOT_ATTR}="collapsed"] [data-slot="aui_turn-activity"] { display: none !important; }
+
+[${ROOT_ATTR}] > ${APP_SUMMARY} { display: none !important; }
 
 [data-slot="${SUMMARY_SLOT}"] { display: flex; min-width: 0; }
 [data-slot="${SUMMARY_SLOT}"] .wf-toggle {
@@ -53,14 +59,14 @@ const CSS = `
 
 export default {
   id: 'work-fold',
-  name: 'Fold running work into one line',
+  name: 'Fold a turn\'s work into one line',
 
   register(ctx) {
     let disposed = false
     let cancelTimer = null
     let lastDiag = ''
 
-    // Response groups the user opened by clicking the summary line.
+    // Live response groups the user opened by clicking the summary line.
     const expanded = new WeakSet()
 
     const diag = value => {
@@ -91,6 +97,8 @@ export default {
     }
 
     const summaryOf = group => group.querySelector(`:scope > [data-slot="${SUMMARY_SLOT}"]`)
+    const appSummaryOf = group => group.querySelector(`:scope > ${APP_SUMMARY}`)
+    const appToggleOf = appSummary => appSummary?.querySelector('button[aria-expanded]')
 
     function sync() {
       if (disposed) {
@@ -99,6 +107,8 @@ export default {
 
       const groups = Array.from(document.querySelectorAll('[data-slot="aui_response-group"]'))
       let live = 0
+      let settled = 0
+      let own = 0
       let collapsed = 0
       let openCount = 0
 
@@ -110,10 +120,13 @@ export default {
             '[data-message-streaming="true"], [data-slot="aui_response-loading"], [data-slot="aui_turn-activity"][data-state="active"]'
           )
         )
-        const wanted = running
+        const appSummary = running ? null : appSummaryOf(group)
         const summary = summaryOf(group)
+        // A settled turn the app did not fold (no tools → no TurnWorkSummary) but
+        // which still shows process rows (a thinking row): fold it ourselves.
+        const ownFold = !running && !appSummary && group.querySelector(PROCESS_ROWS) !== null
 
-        if (!wanted) {
+        if (!running && !appSummary && !ownFold) {
           if (group.hasAttribute(ROOT_ATTR)) {
             group.removeAttribute(ROOT_ATTR)
           }
@@ -122,16 +135,25 @@ export default {
             summary.remove()
           }
 
-          if (!running) {
-            expanded.delete(group)
-          }
+          expanded.delete(group)
 
           continue
         }
 
-        live += 1
+        let open
 
-        const open = expanded.has(group)
+        if (running) {
+          live += 1
+          open = expanded.has(group)
+        } else if (appSummary) {
+          settled += 1
+          expanded.delete(group)
+          open = appToggleOf(appSummary)?.getAttribute('aria-expanded') === 'true'
+        } else {
+          own += 1
+          open = expanded.has(group)
+        }
+
         const state = open ? 'open' : 'collapsed'
 
         if (group.getAttribute(ROOT_ATTR) !== state) {
@@ -155,7 +177,7 @@ export default {
         }
       }
 
-      diag({ t: Date.now(), groups: groups.length, live, collapsed, open: openCount })
+      diag({ t: Date.now(), groups: groups.length, live, settled, own, collapsed, open: openCount })
     }
 
     const schedule = (delay = 30) => {
@@ -188,6 +210,15 @@ export default {
       event.preventDefault()
       event.stopPropagation()
 
+      const appToggle = appToggleOf(appSummaryOf(group))
+
+      if (appToggle) {
+        // Settled turn: the app owns the fold state — toggle through its button.
+        appToggle.click()
+
+        return
+      }
+
       if (expanded.has(group)) {
         expanded.delete(group)
       } else {
@@ -203,7 +234,7 @@ export default {
 
     observer.observe(document.body, {
       attributes: true,
-      attributeFilter: ['data-message-streaming', 'data-state'],
+      attributeFilter: ['data-message-streaming', 'data-state', 'aria-expanded'],
       childList: true,
       subtree: true
     })
