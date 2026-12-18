@@ -38,6 +38,7 @@ const CSS = `
 .agent-pulse[data-count]:not([data-count='0']) .agent-pulse-count { display: inline-flex; }
 .agent-pulse[data-count]:not([data-count='0']) .agent-pulse-count[data-tone='off'] { background: var(--portal-sidebar-dot-ink, #9ca3af); }
 .agent-pulse-rail { display: flex; width: 100%; flex-direction: column; align-items: stretch; flex-shrink: 0; }
+.agent-pulse-rail .agent-pulse-rail-divider { margin-inline-end: var(--portal-scrollbar-size, 0px); }
 .agent-pulse-rail-list { display: flex; flex-direction: column; align-items: flex-start; gap: 0.375rem; padding: 0.125rem 0 0.375rem 0.25rem; }
 .agent-pulse-rail-btn { position: relative; display: flex; width: 2.5rem; height: 2.5rem; padding: 0; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: transparent; cursor: pointer; }
 .agent-pulse-rail-btn:hover { background: var(--portal-nav-fill-hover, transparent); }
