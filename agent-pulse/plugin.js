@@ -106,16 +106,18 @@ export default {
           return
         }
 
-        if (node.type === 'group' && Array.isArray(node.panes) && node.panes.includes('workspace')) {
-          hasWorkspacePane = true
-
+        if (node.type === 'group' && Array.isArray(node.panes)) {
           for (const pane of node.panes) {
-            if (typeof pane === 'string' && pane.startsWith('session-tile:')) {
-              found.push(pane.slice('session-tile:'.length))
+            if (pane === 'workspace') {
+              hasWorkspacePane = true
+            } else if (typeof pane === 'string' && pane.startsWith('session-tile:')) {
+              const id = pane.slice('session-tile:'.length)
+
+              if (id && !found.includes(id)) {
+                found.push(id)
+              }
             }
           }
-
-          return
         }
 
         if (Array.isArray(node.children)) {
