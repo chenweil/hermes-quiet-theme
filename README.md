@@ -1,6 +1,6 @@
 # hermes-quiet-theme
 
-Hermes Desktop 的六个小东西（单文件 ESM，无构建步骤）：
+Hermes Desktop 的七个小东西（单文件 ESM，无构建步骤）：
 
 | 目录 | 是什么 | 作用 |
 |---|---|---|
@@ -10,6 +10,7 @@ Hermes Desktop 的六个小东西（单文件 ESM，无构建步骤）：
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
 | `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
+| `panel-width/` | **panel-width** 侧面板宽度插件 | 右侧面板（Overview / Browser 标签）：默认最窄 280px；出现 Browser 标签（layout tree 里的 `preview-tile:url:*`）时加宽到至少 1000px；关闭后只剩 Overview 时缩回最窄 |
 
 ## 安装（从 GitHub）
 
@@ -21,6 +22,7 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - 设备 emoji：`chenweil/hermes-quiet-theme#machine-icons`
 - 项目列表折叠：`chenweil/hermes-quiet-theme#items-fold`
 - 头像脉冲：`chenweil/hermes-quiet-theme#agent-pulse`
+- 侧面板宽度：`chenweil/hermes-quiet-theme#panel-width`
 
 或一键链接（Deep Link，会弹确认对话框，Desktop 组件打勾确认后才装）：
 
@@ -30,19 +32,20 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23machine-icons`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23items-fold`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23agent-pulse`
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23panel-width`
 
 装完落在 `~/.hermes/desktop-plugins/<name>/`（热加载）。
 
 也可以手动（会失去 Git 安装来源记录）：
 
 ```bash
-cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse ~/.hermes/desktop-plugins/
+cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width ~/.hermes/desktop-plugins/
 ```
 
 然后 ⌘K → **Reload desktop plugins**（新文件夹通常也会被目录 watch 自动发现）。
 
 - 主题：设置 → 外观 → 主题 → 选 **Quiet**。
-- auto-fold / work-fold / machine-icons / items-fold / agent-pulse 默认启用（`defaultEnabled` 默认 true），无需额外设置。
+- auto-fold / work-fold / machine-icons / items-fold / agent-pulse / panel-width 默认启用（`defaultEnabled` 默认 true），无需额外设置。
 
 ## auto-fold 行为
 
@@ -90,3 +93,10 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse ~/.hermes/d
 
 - 两个折叠插件都依赖 Hermes Desktop 的 DOM 契约（`data-slot` / `aria-current` / `aria-expanded` / `data-message-streaming`），app 升级后若改动可能失效。
 - 想临时展开别的 agent 的旧对话：用搜索 / Pinned 区，或点该 agent 的卡片头（开新对话即切换焦点）。想要「只在切换对话时对齐」的宽松模式，把 `sync()` 里的 `shouldBeOpen` 目标改成仅响应 focus 变化的批量折叠即可。
+
+## panel-width 行为
+
+- 右侧面板（Overview / Browser 标签的那个 tool panel）宽度就是 CSS 变量 `--developer-tool-panel-width`（`app/redesign/developer-tool-panel.ts` 的 `DEVELOPER_TOOL_PANEL_WIDTH`，app 自己把持久化的 `$developerToolPanelWidth` 镜像到根元素上）。
+- 插件每 500ms 读一次 `hermes.desktop.layoutTree.v2*.portal.simple`：树的任何 group 的 `panes` 里有 `preview-tile:url:*`（Browser 标签）→ 把变量设成 `1000px`（并写 localStorage `hermes.desktop.developerToolPanelWidth`）；否则 → `280px`（17.5rem，Overview 面板的 minWidth，也就是能拖到的最窄值）。
+- 只在「模式」变化（narrow ↔ wide）时写一次；用户手动拖过的宽度在下一次模式切换前保留。
+- 效果：默认最窄；点 tab 条的 `+` 开了 Browser → 至少 1000px；关掉 Browser 只剩 Overview → 自动缩回 280px。
