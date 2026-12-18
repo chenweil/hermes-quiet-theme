@@ -237,6 +237,62 @@ export default {
       }
     }
 
+    // ---- live state straight from the sidebar DOM --------------------------------
+    // The app paints live turns on every sidebar agent card: expanded cards list
+    // session rows each with [data-slot="session-status"][data-state=...]; collapsed
+    // cards carry a [data-slot="collapsed-live-rollup"][data-state=...] plus
+    // data-working="true" on the heading. Reading those mirrors exactly what the
+    // user sees as "N working", and unlike session.active_list it is per-agent.
+    let liveByProfile = new Map()
+
+    const LIVE_STATES = new Set(['working', 'background', 'delegating', 'stalled', 'needs-input'])
+
+    const liveStats = group => {
+      let working = 0
+      let waiting = 0
+      let marks = 0
+
+      for (const mark of group.querySelectorAll('[data-slot="session-status"]')) {
+        const st = mark.getAttribute('data-state')
+
+        if (!st || !LIVE_STATES.has(st)) {
+          continue
+        }
+
+        marks += 1
+
+        if (st === 'needs-input') {
+          waiting += 1
+        } else {
+          working += 1
+        }
+      }
+
+      if (marks === 0) {
+        const roll = group.querySelector('[data-slot="collapsed-live-rollup"]')
+
+        if (roll) {
+          const state = roll.getAttribute('data-state')
+          const nums = (String(roll.textContent || '').match(/\d+/g) || []).map(Number)
+          const total = nums.length ? nums.reduce((a, b) => a + b, 0) : 1
+
+          if (state === 'needs-input') {
+            waiting = total
+          } else if (state) {
+            working = total
+          }
+        } else {
+          const head = group.querySelector('[data-slot="agent-heading"]')
+
+          if (head && head.getAttribute('data-working') === 'true') {
+            working = 1
+          }
+        }
+      }
+
+      return { working, waiting }
+    }
+
     // ---- compute one agent's count + light ---------------------------------------
     let openIds = []
     let owners = new Map()
@@ -270,13 +326,16 @@ export default {
         // state atoms are only a bonus signal
       }
 
+      const live = liveByProfile.get(profile) || { working: 0, waiting: 0 }
+      const liveTotal = live.working + live.waiting
+
       const now = Date.now()
       const hasError = tabs.some(id => now - (errors.get(id) || 0) < ERROR_TTL_MS)
-      const waiting = tabs.some(id => active.some(a => a.storedId === id && a.status === 'waiting'))
-      const working = tabs.some(id => active.some(a => a.storedId === id && a.status === 'working'))
+      const waiting = live.waiting > 0 || tabs.some(id => active.some(a => a.storedId === id && a.status === 'waiting'))
+      const working = live.working > 0 || tabs.some(id => active.some(a => a.storedId === id && a.status === 'working'))
       const light = hasError ? 'red' : waiting ? 'yellow' : working ? 'green' : 'off'
 
-      return { count: tabs.length, light, tabs }
+      return { count: Math.max(tabs.length, liveTotal), light, tabs }
     }
 
     // ---- paint -----------------------------------------------------------------
@@ -446,6 +505,7 @@ export default {
       readLocal()
 
       const summary = {}
+      liveByProfile = new Map()
 
       for (const group of document.querySelectorAll('[data-slot="agent-group"]')) {
         const btn = group.querySelector('[data-slot="agent-heading"] .portal-agent-chat')
@@ -459,6 +519,8 @@ export default {
         if (!info) {
           continue
         }
+
+        liveByProfile.set(info.profile, liveStats(group))
 
         let pulse = btn.querySelector(':scope > .agent-pulse')
 
