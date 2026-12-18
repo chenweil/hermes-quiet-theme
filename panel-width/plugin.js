@@ -1,6 +1,6 @@
 // panel-width — the right-hand side panel (Overview / Browser tabs):
 //   - default: the narrowest allowed width (280px = the Overview tab's 17.5rem floor);
-//   - while a Browser tab (preview-tile:url:*) exists in the layout tree: at least 1000px;
+//   - while a Browser tab (preview-tile:url:*) exists in the layout tree: 820px;
 //   - the moment the Browser tab closes (panel back to the Overview only) → narrow again.
 //
 // How: the redesign's tool panel declares its width as
@@ -14,7 +14,7 @@ const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
 const WIDTH_KEY = 'hermes.desktop.developerToolPanelWidth'
 const WIDTH_VAR = '--developer-tool-panel-width'
 const NARROW_PX = 280 // 17.5rem — the Overview pane's minWidth in the redesign
-const WIDE_PX = 1000
+const WIDE_PX = 820
 const POLL_MS = 500
 
 const read = key => {

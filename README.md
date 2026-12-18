@@ -10,7 +10,7 @@ Hermes Desktop 的七个小东西（单文件 ESM，无构建步骤）：
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
 | `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
-| `panel-width/` | **panel-width** 侧面板宽度插件 | 右侧面板（Overview / Browser 标签）：默认最窄 280px；出现 Browser 标签（layout tree 里的 `preview-tile:url:*`）时加宽到至少 1000px；关闭后只剩 Overview 时缩回最窄 |
+| `panel-width/` | **panel-width** 侧面板宽度插件 | 右侧面板（Overview / Browser 标签）：默认最窄 280px；出现 Browser 标签（layout tree 里的 `preview-tile:url:*`）时加宽到 820px；关闭后只剩 Overview 时缩回最窄 |
 
 ## 安装（从 GitHub）
 
@@ -97,6 +97,6 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 ## panel-width 行为
 
 - 右侧面板（Overview / Browser 标签的那个 tool panel）宽度就是 CSS 变量 `--developer-tool-panel-width`（`app/redesign/developer-tool-panel.ts` 的 `DEVELOPER_TOOL_PANEL_WIDTH`，app 自己把持久化的 `$developerToolPanelWidth` 镜像到根元素上）。
-- 插件每 500ms 读一次 `hermes.desktop.layoutTree.v2*.portal.simple`：树的任何 group 的 `panes` 里有 `preview-tile:url:*`（Browser 标签）→ 把变量设成 `1000px`（并写 localStorage `hermes.desktop.developerToolPanelWidth`）；否则 → `280px`（17.5rem，Overview 面板的 minWidth，也就是能拖到的最窄值）。
+- 插件每 500ms 读一次 `hermes.desktop.layoutTree.v2*.portal.simple`：树的任何 group 的 `panes` 里有 `preview-tile:url:*`（Browser 标签）→ 把变量设成 `820px`（并写 localStorage `hermes.desktop.developerToolPanelWidth`）；否则 → `280px`（17.5rem，Overview 面板的 minWidth，也就是能拖到的最窄值）。
 - 只在「模式」变化（narrow ↔ wide）时写一次；用户手动拖过的宽度在下一次模式切换前保留。
-- 效果：默认最窄；点 tab 条的 `+` 开了 Browser → 至少 1000px；关掉 Browser 只剩 Overview → 自动缩回 280px。
+- 效果：默认最窄；点 tab 条的 `+` 开了 Browser → 820px；关掉 Browser 只剩 Overview → 自动缩回 280px。
