@@ -1,12 +1,13 @@
 # hermes-quiet-theme
 
-Hermes Desktop 的三个小东西（单文件 ESM，无构建步骤）：
+Hermes Desktop 的四个小东西（单文件 ESM，无构建步骤）：
 
 | 目录 | 是什么 | 作用 |
 |---|---|---|
 | `quiet/` | **Quiet** 主题 | 极简灰阶 + 克制的 emerald 点缀；JetBrains Mono；亮/暗双模式（`THEMES_AREA` 注册） |
 | `auto-fold/` | **auto-fold** 侧栏折叠插件 | 任何时刻只展开「当前对话所属 agent」的卡片，其它 agent 卡片折叠（手动点开别的会立刻折回） |
-| `work-fold/` | **work-fold** 过程折叠插件 | 正在跑的 turn，思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；turn 结束交给 app 自己的「已工作 X」折叠 |
+| `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效 |
+| `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 
 ## 安装（从 GitHub）
 
@@ -15,25 +16,27 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - 主题：`chenweil/hermes-quiet-theme#quiet`
 - 侧栏折叠：`chenweil/hermes-quiet-theme#auto-fold`
 - 过程折叠：`chenweil/hermes-quiet-theme#work-fold`
+- 设备 emoji：`chenweil/hermes-quiet-theme#machine-icons`
 
 或一键链接（Deep Link，会弹确认对话框，Desktop 组件打勾确认后才装）：
 
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23quiet`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23auto-fold`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23work-fold`
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23machine-icons`
 
 装完落在 `~/.hermes/desktop-plugins/<name>/`（热加载）。
 
 也可以手动（会失去 Git 安装来源记录）：
 
 ```bash
-cp -R quiet auto-fold work-fold ~/.hermes/desktop-plugins/
+cp -R quiet auto-fold work-fold machine-icons ~/.hermes/desktop-plugins/
 ```
 
 然后 ⌘K → **Reload desktop plugins**（新文件夹通常也会被目录 watch 自动发现）。
 
 - 主题：设置 → 外观 → 主题 → 选 **Quiet**。
-- auto-fold / work-fold 默认启用（`defaultEnabled` 默认 true），无需额外设置。
+- auto-fold / work-fold / machine-icons 默认启用（`defaultEnabled` 默认 true），无需额外设置。
 
 ## auto-fold 行为
 
@@ -52,6 +55,14 @@ cp -R quiet auto-fold work-fold ~/.hermes/desktop-plugins/
 - 点 `Working` → 展开，灰色过程行原样显示；再点折回。展开状态记在内存 WeakSet（运行中/自折叠）或 app 的 aria-expanded（代理折叠）。
 - 用户要操作的卡片（审批、clarify、图片、delegate、set_theme…）用的是各自的 data-slot，不隐藏。
 - 实现：`MutationObserver`（childList + 监听 `data-message-streaming`、`data-state`、`aria-expanded` 属性）；点击用 document 捕获阶段的委托监听；样式 `<style id="work-fold-style">` 注入；`aui_turn-work-summary` 被 `[data-work-fold] > …` 规则隐藏。
+
+## machine-icons 行为
+
+- 在侧栏机器行（`[data-slot="gateway-heading"]` 的 `.portal-machine-name` 前面）插一个 emoji span（`[data-machine-emoji]`）。
+- 默认按 connection 的 kind：`local` → 💻、`ssh` → ☁️、`remote` → 🌐、`cloud` → ☁️；查不到 connection 时 `This device` → 💻，其余 → 🖥️。（connection 列表通过 `host.connections()` 拿。）
+- **点 emoji** 弹出小面板：输入新 emoji → 回车 / 保存；或点「默认」清掉自定义。配置存 ctx.storage（localStorage `hermes.plugin.machine-icons.emojis`，`{ "<设备名>": "emoji" }`）。
+- 点击 emoji 时 `stopPropagation`，不会触发机器行的折叠。
+- 实现：`MutationObserver`（childList）+ document 捕获阶段委托点击；`React` 重渲染丢了 span 会补回。
 
 ### 注意
 
