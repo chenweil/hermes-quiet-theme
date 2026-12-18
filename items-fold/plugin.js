@@ -1,6 +1,7 @@
 // items-fold — keep the Overview "项目 / Items" section compact:
-//   - the list shows 10 rows by default; "显示全部 N" (or the "全部" chip) expands it,
-//     the expanded card scrolls;
+//   - the list shows 10 rows by default; the "显示全部 N" row expands it, the
+//     expanded card scrolls — a category chip (全部 included) only switches the
+//     filter and goes back to the folded default;
 //   - category chips show at most 4 kinds; more sit behind a "…" chip.
 //
 // Contract used (app DOM, from the desktop source at this commit):
@@ -40,7 +41,6 @@ export default {
     const expanded = new WeakSet()
     const chipsOpen = new WeakSet()
     const sigOf = new WeakMap()
-    const pendingExpand = new WeakSet()
 
     const style = document.createElement('style')
     style.id = STYLE_ID
@@ -73,16 +73,11 @@ export default {
         const signature = rowCount + '|' + (rows[0]?.textContent || '') + '|' + (rows[rowCount - 1]?.textContent || '')
         const previous = sigOf.get(section)
 
-        if (previous !== undefined && previous !== signature && !pendingExpand.has(section)) {
+        if (previous !== undefined && previous !== signature) {
           expanded.delete(section)
         }
 
         sigOf.set(section, signature)
-
-        if (pendingExpand.has(section)) {
-          pendingExpand.delete(section)
-          expanded.add(section)
-        }
 
         const isExpanded = rowCount > MAX_ROWS && expanded.has(section)
         const state = isExpanded ? 'expanded' : 'collapsed'
@@ -250,14 +245,9 @@ export default {
       const chip = target.closest('.portal-overview-filter-chip')
 
       if (chip) {
-        // The app owns the filter; the "全部" chip (no count <span>) also expands the list.
-        if (chip.querySelector('span')) {
-          expanded.delete(section)
-          pendingExpand.delete(section)
-        } else {
-          pendingExpand.add(section)
-        }
-
+        // The app owns the filter; any filter switch goes back to the folded default
+        // (the "显示全部 N" row — not a chip — is what expands the list).
+        expanded.delete(section)
         schedule()
       }
     }

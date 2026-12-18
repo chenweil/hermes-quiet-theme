@@ -8,7 +8,7 @@ Hermes Desktop 的五个小东西（单文件 ESM，无构建步骤）：
 | `auto-fold/` | **auto-fold** 侧栏折叠插件 | 任何时刻只展开「当前对话所属 agent」的卡片，其它 agent 卡片折叠（手动点开别的会立刻折回） |
 | `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效 |
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
-| `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」/「全部」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
+| `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
 
 ## 安装（从 GitHub）
 
@@ -71,8 +71,7 @@ cp -R quiet auto-fold work-fold machine-icons items-fold ~/.hermes/desktop-plugi
 
 - 针对 Overview 右栏的 `section.portal-overview-section[data-section="items"]`（「项目」区）。
 - **列表 10 行封顶**：`data-items-fold="collapsed"` 时 CSS 隐藏 `.portal-overview-card > .portal-overview-row:nth-child(n+11)`；卡片下出现一行 `显示全部 N`。点它 → `expanded`（全部展开，卡片 `max-height: 55vh; overflow-y: auto` 可滚动）；再点 `收起` 折回。
-- **点「全部」chip 也展开**：`portal-overview-filter-chip` 里没有 `<span>` 计数的那个是「全部」→ 点它会把 expanded 置上（`pendingExpand` 标记，防被 filter 变更后的签名重置误伤）；点其它分类 chip → 折回 10 行。
-- 换对话 / 换 filter → 行集签名（行数 + 首尾行文本）变了 → 自动折回。
+- **分类 chip（含「全部」）只切 filter**：点任何 chip → `expanded.delete` → 回到 10 行折叠态；列表展开只有「显示全部 N」这一条路。换 filter/换对话时行集签名变了也会自动折回。
 - **分类 chip 最多 4 个**：`span` 计数的 kind chip 超过 4 个时，其余打 `data-items-fold-extra` 隐藏，末尾出现 `…` chip；点它切 `data-items-fold-chips="open"` 显示全部（按钮变 `收起`）。
 - 实现：`MutationObserver`（childList + `aria-pressed` 属性）+ document 捕获阶段委托点击；注入的按钮/属性都在 dispose 时清掉。
 
