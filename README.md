@@ -1,6 +1,6 @@
 # hermes-quiet-theme
 
-Hermes Desktop 的五个小东西（单文件 ESM，无构建步骤）：
+Hermes Desktop 的六个小东西（单文件 ESM，无构建步骤）：
 
 | 目录 | 是什么 | 作用 |
 |---|---|---|
@@ -9,6 +9,7 @@ Hermes Desktop 的五个小东西（单文件 ESM，无构建步骤）：
 | `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效 |
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
+| `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏底部（看板下方，分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
 
 ## 安装（从 GitHub）
 
@@ -19,6 +20,7 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - 过程折叠：`chenweil/hermes-quiet-theme#work-fold`
 - 设备 emoji：`chenweil/hermes-quiet-theme#machine-icons`
 - 项目列表折叠：`chenweil/hermes-quiet-theme#items-fold`
+- 头像脉冲：`chenweil/hermes-quiet-theme#agent-pulse`
 
 或一键链接（Deep Link，会弹确认对话框，Desktop 组件打勾确认后才装）：
 
@@ -27,19 +29,20 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23work-fold`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23machine-icons`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23items-fold`
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23agent-pulse`
 
 装完落在 `~/.hermes/desktop-plugins/<name>/`（热加载）。
 
 也可以手动（会失去 Git 安装来源记录）：
 
 ```bash
-cp -R quiet auto-fold work-fold machine-icons items-fold ~/.hermes/desktop-plugins/
+cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse ~/.hermes/desktop-plugins/
 ```
 
 然后 ⌘K → **Reload desktop plugins**（新文件夹通常也会被目录 watch 自动发现）。
 
 - 主题：设置 → 外观 → 主题 → 选 **Quiet**。
-- auto-fold / work-fold / machine-icons / items-fold 默认启用（`defaultEnabled` 默认 true），无需额外设置。
+- auto-fold / work-fold / machine-icons / items-fold / agent-pulse 默认启用（`defaultEnabled` 默认 true），无需额外设置。
 
 ## auto-fold 行为
 
@@ -74,6 +77,14 @@ cp -R quiet auto-fold work-fold machine-icons items-fold ~/.hermes/desktop-plugi
 - **分类 chip（含「全部」）只切 filter**：点任何 chip → `expanded.delete` → 回到 10 行折叠态；列表展开只有「显示全部 N」这一条路。换 filter/换对话时行集签名变了也会自动折回。
 - **分类 chip 最多 4 个**：`span` 计数的 kind chip 超过 4 个时，其余打 `data-items-fold-extra` 隐藏，末尾出现 `…` chip；点它切 `data-items-fold-chips="open"` 显示全部（按钮变 `收起`）。
 - 实现：`MutationObserver`（childList + `aria-pressed` 属性）+ document 捕获阶段委托点击；注入的按钮/属性都在 dispose 时清掉。
+
+## agent-pulse 行为
+
+- **侧栏 agent 卡片**：头像右上角是「打开的对话数」pill（该 agent 未关闭的 session tab 数 + workspace 主对话），右下角一颗状态灯：绿=有会话在运行（working）、黄=有会话在等你输入（waiting）、红=该会话收到 error 事件（5 分钟 TTL）、灰=空闲。
+- **最左侧栏底部（看板下方，用一条 `.portal-rail-divider` 分割线隔开、页脚之上）**：**只有「有对话（count > 0）」的 agent 才出现头像按钮，没对话的跳过**；同样的数量徽标 + 状态灯。点击 → 聚焦该 agent 的对话：当前焦点属于它就按 tab 顺序循环到下一个，否则打开第一个开放的 tab（`host.openSession`）。
+- 数据来源：localStorage 布局树（`session-tile:` 列表 + `workspace` 主对话）、session tiles（bucket → profile）、`host.request('session.active_list')` 2.5s 轮询（runtime id ↔ stored id、status）、`host.onEvent('error' | 'message.start')`、`host.state.focusedStoredSessionId / focusedSessionProfile`；agent 的 `{ profile, connectionId, label }` 从卡片按钮的 React fiber 读。
+- 头像 artwork 直接 clone 自侧栏卡片的 `AgentOrb` DOM（`outerHTML`）；卡片未挂载（机器列表折叠）时用上次记下的快照，没有快照则显示首字母圆片。
+- 实现：`MutationObserver` + document 捕获阶段委托点击；diag 写 `hermes.plugin.agent-pulse.diag`（`{ agents, rail, summary }`）。
 
 ### 注意
 
