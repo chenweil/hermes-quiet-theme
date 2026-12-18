@@ -20,6 +20,7 @@ const ATTR = 'data-agent-pulse' // on our overlay span: light state
 const STYLE_ID = 'agent-pulse-style'
 const POLL_MS = 2500
 const ERROR_TTL_MS = 5 * 60 * 1000
+const RECENT_TTL_MS = 12 * 60 * 60 * 1000
 
 // Storage keys owned by the app (layout tree scope + the session tiles record).
 const LAYOUT_PREFIX = 'hermes.desktop.layoutTree.v2'
@@ -64,6 +65,22 @@ export default {
     let syncTimer = null
     let active = []
     const errors = new Map() // stored session id -> epoch ms of the last error
+    // Recently-active agents: { profile: { t, sid } }. Kept so an agent you were
+    // just chatting with stays on the rail after its turn finishes (the app
+    // replaces the workspace chat when you switch agents — no tab is left).
+    let recent = {}
+
+    try {
+      const saved = ctx.storage?.get?.('recent', null)
+
+      if (saved && typeof saved === 'object') {
+        recent = saved
+      }
+    } catch {
+      // storage is optional
+    }
+
+    let recentPersistedAt = 0
 
     const store = k => {
       try {
@@ -328,14 +345,22 @@ export default {
 
       const live = liveByProfile.get(profile) || { working: 0, waiting: 0 }
       const liveTotal = live.working + live.waiting
+      const genuine = tabs.length > 0 || liveTotal > 0
 
       const now = Date.now()
+      const rec = recent[profile]
+      const recFresh = rec && rec.sid && now - (rec.t || 0) < RECENT_TTL_MS
+
+      if (!genuine && recFresh && !tabs.includes(rec.sid)) {
+        tabs.push(rec.sid)
+      }
+
       const hasError = tabs.some(id => now - (errors.get(id) || 0) < ERROR_TTL_MS)
       const waiting = live.waiting > 0 || tabs.some(id => active.some(a => a.storedId === id && a.status === 'waiting'))
       const working = live.working > 0 || tabs.some(id => active.some(a => a.storedId === id && a.status === 'working'))
       const light = hasError ? 'red' : waiting ? 'yellow' : working ? 'green' : 'off'
 
-      return { count: Math.max(tabs.length, liveTotal), light, tabs }
+      return { count: Math.max(tabs.length, liveTotal), light, tabs, genuine }
     }
 
     // ---- paint -----------------------------------------------------------------
@@ -536,7 +561,22 @@ export default {
           btn.appendChild(pulse)
         }
 
-        const { count, light } = compute(info.profile)
+        const { count, light, genuine } = compute(info.profile)
+
+        if (genuine) {
+          let sid = recent[info.profile] && recent[info.profile].sid ? recent[info.profile].sid : null
+
+          try {
+            if (host.state.focusedSessionProfile.get() === info.profile) {
+              sid = host.state.focusedStoredSessionId.get() || sid
+            }
+          } catch {
+            // bonus signal
+          }
+
+          recent[info.profile] = { t: Date.now(), sid }
+        }
+
         const state = pulse.getAttribute(ATTR) || ''
 
         if (state !== light) {
@@ -559,6 +599,22 @@ export default {
         knownAgents.set(info.profile, { label, avatar: (avatarEl && avatarEl.outerHTML) || (prev && prev.avatar) || '' })
 
         summary[label] = { count, light, v: btn.getBoundingClientRect().width > 0 ? 1 : 0 }
+      }
+
+      if (Date.now() - recentPersistedAt > 5000) {
+        recentPersistedAt = Date.now()
+
+        for (const k of Object.keys(recent)) {
+          if (Date.now() - ((recent[k] && recent[k].t) || 0) > RECENT_TTL_MS) {
+            delete recent[k]
+          }
+        }
+
+        try {
+          ctx.storage?.set?.('recent', recent)
+        } catch {
+          // optional
+        }
       }
 
       // rail rows: ONLY agents with at least one open conversation; the rest pass
