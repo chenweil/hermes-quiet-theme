@@ -1,6 +1,6 @@
 # hermes-quiet-theme
 
-Hermes Desktop 的四个小东西（单文件 ESM，无构建步骤）：
+Hermes Desktop 的五个小东西（单文件 ESM，无构建步骤）：
 
 | 目录 | 是什么 | 作用 |
 |---|---|---|
@@ -8,6 +8,7 @@ Hermes Desktop 的四个小东西（单文件 ESM，无构建步骤）：
 | `auto-fold/` | **auto-fold** 侧栏折叠插件 | 任何时刻只展开「当前对话所属 agent」的卡片，其它 agent 卡片折叠（手动点开别的会立刻折回） |
 | `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效 |
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
+| `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」/「全部」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
 
 ## 安装（从 GitHub）
 
@@ -17,6 +18,7 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - 侧栏折叠：`chenweil/hermes-quiet-theme#auto-fold`
 - 过程折叠：`chenweil/hermes-quiet-theme#work-fold`
 - 设备 emoji：`chenweil/hermes-quiet-theme#machine-icons`
+- 项目列表折叠：`chenweil/hermes-quiet-theme#items-fold`
 
 或一键链接（Deep Link，会弹确认对话框，Desktop 组件打勾确认后才装）：
 
@@ -24,19 +26,20 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23auto-fold`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23work-fold`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23machine-icons`
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23items-fold`
 
 装完落在 `~/.hermes/desktop-plugins/<name>/`（热加载）。
 
 也可以手动（会失去 Git 安装来源记录）：
 
 ```bash
-cp -R quiet auto-fold work-fold machine-icons ~/.hermes/desktop-plugins/
+cp -R quiet auto-fold work-fold machine-icons items-fold ~/.hermes/desktop-plugins/
 ```
 
 然后 ⌘K → **Reload desktop plugins**（新文件夹通常也会被目录 watch 自动发现）。
 
 - 主题：设置 → 外观 → 主题 → 选 **Quiet**。
-- auto-fold / work-fold / machine-icons 默认启用（`defaultEnabled` 默认 true），无需额外设置。
+- auto-fold / work-fold / machine-icons / items-fold 默认启用（`defaultEnabled` 默认 true），无需额外设置。
 
 ## auto-fold 行为
 
@@ -63,6 +66,15 @@ cp -R quiet auto-fold work-fold machine-icons ~/.hermes/desktop-plugins/
 - **点 emoji** 弹出小面板：输入新 emoji → 回车 / 保存；或点「默认」清掉自定义。配置存 ctx.storage（localStorage `hermes.plugin.machine-icons.emojis`，`{ "<设备名>": "emoji" }`）。
 - 点击 emoji 时 `stopPropagation`，不会触发机器行的折叠。
 - 实现：`MutationObserver`（childList）+ document 捕获阶段委托点击；`React` 重渲染丢了 span 会补回。
+
+## items-fold 行为
+
+- 针对 Overview 右栏的 `section.portal-overview-section[data-section="items"]`（「项目」区）。
+- **列表 10 行封顶**：`data-items-fold="collapsed"` 时 CSS 隐藏 `.portal-overview-card > .portal-overview-row:nth-child(n+11)`；卡片下出现一行 `显示全部 N`。点它 → `expanded`（全部展开，卡片 `max-height: 55vh; overflow-y: auto` 可滚动）；再点 `收起` 折回。
+- **点「全部」chip 也展开**：`portal-overview-filter-chip` 里没有 `<span>` 计数的那个是「全部」→ 点它会把 expanded 置上（`pendingExpand` 标记，防被 filter 变更后的签名重置误伤）；点其它分类 chip → 折回 10 行。
+- 换对话 / 换 filter → 行集签名（行数 + 首尾行文本）变了 → 自动折回。
+- **分类 chip 最多 4 个**：`span` 计数的 kind chip 超过 4 个时，其余打 `data-items-fold-extra` 隐藏，末尾出现 `…` chip；点它切 `data-items-fold-chips="open"` 显示全部（按钮变 `收起`）。
+- 实现：`MutationObserver`（childList + `aria-pressed` 属性）+ document 捕获阶段委托点击；注入的按钮/属性都在 dispose 时清掉。
 
 ### 注意
 
