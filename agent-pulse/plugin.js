@@ -311,7 +311,7 @@ export default {
         return
       }
 
-      let container = nav.querySelector(':scope > .agent-pulse-rail')
+      let container = nav.querySelector('.agent-pulse-rail')
 
       if (!rows.length) {
         railSig = ''
@@ -334,7 +334,8 @@ export default {
       railTabs = new Map(rows.map(row => [row.profile, row.tabs]))
 
       if (!container) {
-        // bottom of the rail, below the plugin pages (kanban) and above the foot
+        // right below the plugin pages (kanban) INSIDE their scroller, so the flex:1
+        // of [data-slot="rail-plugins"] doesn't push it to the very bottom
         container = document.createElement('div')
         container.className = 'agent-pulse-rail'
         const divider = document.createElement('div')
@@ -343,12 +344,18 @@ export default {
         const list = document.createElement('div')
         list.className = 'agent-pulse-rail-list'
         container.append(divider, list)
-        const foot = nav.querySelector(':scope > .portal-rail-foot')
+        const plugins = nav.querySelector(':scope > [data-slot="rail-plugins"]')
 
-        if (foot && foot.parentNode === nav) {
-          nav.insertBefore(container, foot)
+        if (plugins) {
+          plugins.appendChild(container)
         } else {
-          nav.appendChild(container)
+          const foot = nav.querySelector(':scope > .portal-rail-foot')
+
+          if (foot && foot.parentNode === nav) {
+            nav.insertBefore(container, foot)
+          } else {
+            nav.appendChild(container)
+          }
         }
       }
 

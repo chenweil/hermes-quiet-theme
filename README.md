@@ -9,7 +9,7 @@ Hermes Desktop 的六个小东西（单文件 ESM，无构建步骤）：
 | `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效 |
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
-| `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏底部（看板下方，分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
+| `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
 
 ## 安装（从 GitHub）
 
@@ -81,7 +81,7 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse ~/.hermes/d
 ## agent-pulse 行为
 
 - **侧栏 agent 卡片**：头像右上角是「打开的对话数」pill（该 agent 未关闭的 session tab 数 + workspace 主对话），右下角一颗状态灯：绿=有会话在运行（working）、黄=有会话在等你输入（waiting）、红=该会话收到 error 事件（5 分钟 TTL）、灰=空闲。
-- **最左侧栏底部（看板下方，用一条 `.portal-rail-divider` 分割线隔开、页脚之上）**：**只有「有对话（count > 0）」的 agent 才出现头像按钮，没对话的跳过**；同样的数量徽标 + 状态灯。点击 → 聚焦该 agent 的对话：当前焦点属于它就按 tab 顺序循环到下一个，否则打开第一个开放的 tab（`host.openSession`）。
+- **最左侧栏看板项正下方**（插在看板所在的 `[data-slot="rail-plugins"]` 滚动区末尾，紧贴看板、上面一条 `.portal-rail-divider` 分割线）：**只有「有对话（count > 0）」的 agent 才出现头像按钮，没对话的跳过**；同样的数量徽标 + 状态灯。点击 → 聚焦该 agent 的对话：当前焦点属于它就按 tab 顺序循环到下一个，否则打开第一个开放的 tab（`host.openSession`）。
 - 数据来源：localStorage 布局树（`session-tile:` 列表 + `workspace` 主对话）、session tiles（bucket → profile）、`host.request('session.active_list')` 2.5s 轮询（runtime id ↔ stored id、status）、`host.onEvent('error' | 'message.start')`、`host.state.focusedStoredSessionId / focusedSessionProfile`；agent 的 `{ profile, connectionId, label }` 从卡片按钮的 React fiber 读。
 - 头像 artwork 直接 clone 自侧栏卡片的 `AgentOrb` DOM（`outerHTML`）；卡片未挂载（机器列表折叠）时用上次记下的快照，没有快照则显示首字母圆片。
 - 实现：`MutationObserver` + document 捕获阶段委托点击；diag 写 `hermes.plugin.agent-pulse.diag`（`{ agents, rail, summary }`）。
