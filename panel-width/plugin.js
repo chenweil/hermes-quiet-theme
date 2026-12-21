@@ -1,7 +1,9 @@
-// panel-width — the right-hand side panel (Overview / Browser tabs):
-//   - default: the narrowest allowed width (280px = the Overview tab's 17.5rem floor);
-//   - while a Browser tab (preview-tile:url:*) exists in the layout tree: 820px;
-//   - the moment the Browser tab closes (panel back to the Overview only) → narrow again.
+// panel-width — the right-hand side panel's width (Overview / Browser / file preview / ...):
+//   - default: the narrowest allowed width (280px = the Overview pane's 17.5rem floor);
+//   - while any preview tile sits in the layout tree — the Browser (preview-tile:url:*),
+//     a file preview incl. markdown (preview-tile:file:*), an artifact preview
+//     (preview-tile:artifact:*) — or the terminal / review tool is the panel's fronted tab: 820px;
+//   - the moment they close (panel back to the Overview only) → narrow again.
 //   - the change is animated: the track's flex-basis transitions over 450ms (ease-in-out)
 //     while the chat content is width-frozen — otherwise every frame reflows the chat
 //     (~100ms frames) and the transition looks stepped / janky — then thawed once the
@@ -21,6 +23,11 @@ const NARROW_PX = 280 // 17.5rem — the Overview pane's minWidth in the redesig
 const WIDE_PX = 820
 const POLL_MS = 500
 const ANIM_MS = 450
+const OVERVIEW_PANE = 'portal-overview'
+// Terminal and Review need the room; the file tree (files) is fine narrow. Unlike the
+// preview tiles these sit in the panel group even while hidden in simple mode, so they
+// only count while they are the group's active (fronted) tab.
+const WIDE_TOOL_PANES = new Set(['terminal', 'review'])
 
 const read = key => {
   try {
@@ -37,7 +44,8 @@ const layoutKey = () => {
   return LAYOUT_PREFIX + (shell === 'portal' ? (simple ? '.portal.simple' : '.portal') : simple ? '.simple' : '')
 }
 
-const browserTabOpen = () => {
+// Does the side panel need the wide width right now?
+const needsWide = () => {
   const raw = read(layoutKey())
 
   if (!raw) {
@@ -52,18 +60,26 @@ const browserTabOpen = () => {
     return false
   }
 
-  let found = false
+  let preview = false
+  let panelActive = null
 
   const walk = node => {
-    if (found || !node || typeof node !== 'object') {
+    if (!node || typeof node !== 'object') {
       return
     }
 
     if (Array.isArray(node.panes)) {
       for (const pane of node.panes) {
-        if (typeof pane === 'string' && pane.startsWith('preview-tile:url:')) {
-          found = true
-          return
+        if (typeof pane !== 'string') {
+          continue
+        }
+
+        if (pane.startsWith('preview-tile:')) {
+          preview = true
+        }
+
+        if (pane === OVERVIEW_PANE) {
+          panelActive = node.active || node.panes[0] || null
         }
       }
     }
@@ -71,17 +87,13 @@ const browserTabOpen = () => {
     if (Array.isArray(node.children)) {
       for (const child of node.children) {
         walk(child)
-
-        if (found) {
-          return
-        }
       }
     }
   }
 
   walk(tree)
 
-  return found
+  return preview || (typeof panelActive === 'string' && WIDE_TOOL_PANES.has(panelActive))
 }
 
 const STYLE_ID = 'panel-width-style'
@@ -96,7 +108,7 @@ const STYLE_TEXT = `
 
 export default {
   id: 'panel-width',
-  name: 'Panel width: narrow side panel, widen while the Browser is open',
+  name: 'Panel width: narrow side panel, widen while a preview or tool needs the room',
 
   register(ctx) {
     let mode = null
@@ -190,7 +202,7 @@ export default {
         return
       }
 
-      const wide = browserTabOpen()
+      const wide = needsWide()
       const next = wide ? 'wide' : 'narrow'
 
       if (next === mode) {

@@ -10,7 +10,7 @@ Hermes Desktop 的七个小东西（单文件 ESM，无构建步骤）：
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
 | `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
-| `panel-width/` | **panel-width** 侧面板宽度插件 | 右侧面板（Overview / Browser 标签）：默认最窄 280px；出现 Browser 标签（layout tree 里的 `preview-tile:url:*`）时加宽到 820px；关闭后只剩 Overview 时缩回最窄 |
+| `panel-width/` | **panel-width** 侧面板宽度插件 | 右侧面板（Overview / Browser / 文件预览 / …）：默认最窄 280px；出现任意 preview 标签（`preview-tile:*`：Browser、文件 / Markdown 预览、artifact 预览）或 terminal / review 在最前时加宽到 820px；都关掉只剩 Overview 时缩回最窄 |
 
 ## 安装（从 GitHub）
 
@@ -97,8 +97,10 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 ## panel-width 行为
 
 - 右侧面板（Overview / Browser 标签的那个 tool panel）宽度就是 CSS 变量 `--developer-tool-panel-width`（`app/redesign/developer-tool-panel.ts` 的 `DEVELOPER_TOOL_PANEL_WIDTH`，app 自己把持久化的 `$developerToolPanelWidth` 镜像到根元素上）。
-- 插件每 500ms 读一次 `hermes.desktop.layoutTree.v2*.portal.simple`：树的任何 group 的 `panes` 里有 `preview-tile:url:*`（Browser 标签）→ 把变量设成 `820px`（并写 localStorage `hermes.desktop.developerToolPanelWidth`）；否则 → `280px`（17.5rem，Overview 面板的 minWidth，也就是能拖到的最窄值）。
+- 插件每 500ms 读一次 `hermes.desktop.layoutTree.v2*.portal.simple`，任一条件成立 → 把变量设成 `820px`（并写 localStorage `hermes.desktop.developerToolPanelWidth`），否则 → `280px`（17.5rem，Overview 面板的 minWidth，也就是能拖到的最窄值）：
+  - 树的任何 group 的 `panes` 里有 `preview-tile:*`：Browser（`preview-tile:url:*`）、文件 / Markdown 预览（`preview-tile:file:*`）、artifact 预览（`preview-tile:artifact:*`）；
+  - 或者面板组的 `active` 是 `terminal` / `review`（这两个工具在 simple 模式下也一直挂在 tree 的 panes 里，所以只看是不是当前最前的那个；`files` 文件树不算，窄一点没关系）。
 - 只在「模式」变化（narrow ↔ wide）时写一次；用户手动拖过的宽度在下一次模式切换前保留。
-- 效果：默认最窄；点 tab 条的 `+` 开了 Browser → 820px；关掉 Browser 只剩 Overview → 自动缩回 280px。
+- 效果：默认最窄；开 Browser、开文件预览（Markdown 等）、开 artifact、把 terminal / review 调到最前 → 自动 820px；它们都关掉只剩 Overview → 自动缩回 280px。
 - 宽度变化带 450ms ease-in-out 动画：插件注入 CSS `[style*="--developer-tool-panel-width"] { transition: flex-basis 450ms cubic-bezier(0.65, 0, 0.35, 1) }`（track 的 inline style 就是 `flex: 0 1 var(--developer-tool-panel-width, …)`，改 CSS 变量即自动过渡）；`prefers-reduced-motion` 下禁用动画。
 - 丝滑的关键：过渡期间把聊天区（flex:1 的 workspace group）宽度「冻住」（`width/minWidth/maxWidth = 当前 px`，track `overflow: hidden`），否则每帧都要重排整个聊天 → 帧耗时 ~100ms，动画只剩 3 帧（顿挫）。动画结束（ANIM_MS+80ms）后解冻，聊天一次性重排到新宽度。
