@@ -52,9 +52,10 @@ Overview 右栏的「项目」列表默认只显示 10 行，底下有「显示�
 ## panel-width：右侧面板的宽度
 
 - 默认 280px，这是 Overview 面板自己能拖到的最窄值。
-- 点 tab 条的 `+` 开 Browser 标签，面板加宽到 820px；关掉 Browser、只剩 Overview 时，缩回 280px。
+- 只要有东西需要宽度就加宽到 820px：Browser 标签、文件预览（Markdown、代码、图片都算）、artifact 预览，还有终端和 Review 调到最前的时候。它们全关掉、只剩 Overview 时缩回 280px。文件树不算，它窄一点挺好。
 - 宽度变化有 450ms ease-in-out 动画。
 - 面板宽度就是一个 CSS 变量 `--developer-tool-panel-width`，插件改这个变量，顺手写进 localStorage。
+- 怎么判断要不要宽：preview 类看布局树里有没有 `preview-tile:*`（`url:` 是 Browser，`file:` 是文件预览，`artifact:` 是 artifact）；终端和 Review 在 simple 模式下即使隐藏也一直挂在树的 panes 里，所以只看面板组当前 `active` 的是不是它们。
 - 中间踩过一个坑，直接上 CSS transition 会卡顿。每帧都会重排整个聊天区，一帧约 100ms，280ms 的动画只渲染出 3 帧。后来改成过渡期间把聊天区宽度冻住（`width/minWidth/maxWidth` 固定为当前 px + `overflow: hidden`），动画结束再解冻，帧时间回到 8–9ms。
 
 ![panel-width：只有 Overview 标签时的最窄宽度](https://img.51ai.vip/20261221110640600.png)
