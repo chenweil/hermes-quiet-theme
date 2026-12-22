@@ -6,7 +6,7 @@ Hermes Desktop 的七个小东西（单文件 ESM，无构建步骤）：
 |---|---|---|
 | `quiet/` | **Quiet** 主题 | 极简灰阶 + 克制的 emerald 点缀；JetBrains Mono；亮/暗双模式（`THEMES_AREA` 注册） |
 | `auto-fold/` | **auto-fold** 侧栏折叠插件 | 任何时刻只展开「当前对话所属 agent」的卡片，其它 agent 卡片折叠（手动点开别的会立刻折回） |
-| `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效 |
+| `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效；组内有工具失败 → `· N failed`（红），等太久/卡住 → `· stalled 1:23`（橙）标在折叠行上 |
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
 | `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
@@ -63,6 +63,10 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
   - 纯文字（没有过程行）的 turn 不动。
 - 点 `Working` → 展开，灰色过程行原样显示；再点折回。展开状态记在内存 WeakSet（运行中/自折叠）或 app 的 aria-expanded（代理折叠）。
 - 用户要操作的卡片（审批、clarify、图片、delegate、set_theme…）用的是各自的 data-slot，不隐藏。
+- **失败 / 卡住标注**（`data-wf-alert` 写在总结行上）：
+  - **fail（红）**：组里有失败的工具行 — 叶子 `tool-block` 内含 `[class*="text-destructive"]`（app 的错误图标 / 标题染红）→ `Working · 1 failed`；或组里有 `aui_error-card`（没失败工具行时显示 `Working · failed`）。已完成的 turn 也会标。
+  - **stall（橙）**：还在跑，但 app 自己的「等太久」信号出现 — `[data-prolonged="true"]`（`aui_turn-activity` / `aui_response-loading`，45s）或 pending 工具的 `activity-timer` ≥ 45s → `Working · stalled 1:23`（跟最大那个计时器）。
+  - 轮询：MutationObserver 之外加了 1s tick（计时器/等待时间自己会变）；`alertFor(group, running)` 每次 sync 重算；属性监听加了 `data-prolonged`。
 - 实现：`MutationObserver`（childList + 监听 `data-message-streaming`、`data-state`、`aria-expanded` 属性）；点击用 document 捕获阶段的委托监听；样式 `<style id="work-fold-style">` 注入；`aui_turn-work-summary` 被 `[data-work-fold] > …` 规则隐藏。
 
 ## machine-icons 行为

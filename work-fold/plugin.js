@@ -21,15 +21,28 @@
 // truth (aria-expanded on the app button drives our open/collapsed state).
 // Cards the user must act on (approvals, clarify, image, …) use their own
 // data-slots and are NOT hidden.
+//
+// Alerts on the folded line (data-wf-alert="fail" | "stall" on the summary):
+//   fail  — a tool row inside the fold failed ([class*="text-destructive"] on a
+//           leaf [data-slot="tool-block"] — the app's error glyph / title tint),
+//           or the turn carries an error card ([data-slot="aui_error-card"]).
+//           Text: "· N failed" (or "· failed" for a card without a failed row).
+//   stall — the turn is still running but its own live rows say the wait is
+//           long: [data-prolonged="true"] (the app's 45s "taking longer than
+//           usual" mark; on aui_turn-activity / aui_response-loading) or an
+//           [data-slot="activity-timer"] ≥ 45s (a pending tool call's own
+//           timer). Text: "· stalled 1:23".
 const ROOT_ATTR = 'data-work-fold'
 const SUMMARY_SLOT = 'work-fold-summary'
 const STYLE_ID = 'work-fold-style'
 const APP_SUMMARY = '[data-slot="aui_turn-work-summary"]'
 const PROCESS_ROWS = '[data-slot="aui_thinking-disclosure"], [data-slot="tool-block"]'
+const STALL_S = 45
 
 const SUMMARY_HTML =
   '<button type="button" class="wf-toggle" aria-expanded="false">' +
   '<span class="wf-label">Working</span>' +
+  '<span class="wf-flag"></span>' +
   '<svg class="wf-caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>' +
   '</button>'
@@ -53,9 +66,75 @@ const CSS = `
   transition: color .15s;
 }
 [data-slot="${SUMMARY_SLOT}"] .wf-toggle:hover { color: var(--foreground); }
+[data-slot="${SUMMARY_SLOT}"] .wf-flag { display: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+[data-slot="${SUMMARY_SLOT}"][data-wf-alert="fail"] .wf-flag,
+[data-slot="${SUMMARY_SLOT}"][data-wf-alert="stall"] .wf-flag { display: inline; }
+[data-slot="${SUMMARY_SLOT}"][data-wf-alert="fail"] .wf-toggle,
+[data-slot="${SUMMARY_SLOT}"][data-wf-alert="fail"] .wf-toggle:hover { color: var(--dt-destructive); }
+[data-slot="${SUMMARY_SLOT}"][data-wf-alert="stall"] .wf-toggle,
+[data-slot="${SUMMARY_SLOT}"][data-wf-alert="stall"] .wf-toggle:hover { color: var(--ui-status-warning); }
 [data-slot="${SUMMARY_SLOT}"] .wf-caret { width: 12px; height: 12px; flex: none; opacity: .55; transition: transform .15s ease; }
 [${ROOT_ATTR}="open"] [data-slot="${SUMMARY_SLOT}"] .wf-caret { transform: rotate(90deg); }
 `
+
+// Timer text from the app's ActivityTimerText: "42s" or "1:05".
+const parseTimer = text => {
+  const t = (text || '').trim()
+  const clock = /^(\d+):(\d{2})$/.exec(t)
+
+  if (clock) {
+    return Number(clock[1]) * 60 + Number(clock[2])
+  }
+
+  const secs = /^(\d+)s$/.exec(t)
+
+  return secs ? Number(secs[1]) : null
+}
+
+// What (if anything) the folded line should warn about.
+const alertFor = (group, running) => {
+  let failed = 0
+
+  for (const block of group.querySelectorAll('[data-slot="tool-block"]')) {
+    // A tool-run group contains its rows; count only the leaf rows.
+    if (block.querySelector('[data-slot="tool-block"]')) {
+      continue
+    }
+
+    if (block.querySelector('[class*="text-destructive"]')) {
+      failed += 1
+    }
+  }
+
+  if (failed > 0) {
+    return { kind: 'fail', text: `· ${failed} failed` }
+  }
+
+  if (group.querySelector('[data-slot="aui_error-card"]')) {
+    return { kind: 'fail', text: '· failed' }
+  }
+
+  if (running) {
+    let max = null
+    let maxText = ''
+
+    for (const timer of group.querySelectorAll('[data-slot="activity-timer"]')) {
+      const text = (timer.textContent || '').trim()
+      const seconds = parseTimer(text)
+
+      if (seconds !== null && (max === null || seconds > max)) {
+        max = seconds
+        maxText = text
+      }
+    }
+
+    if (group.querySelector('[data-prolonged="true"]') || (max !== null && max >= STALL_S)) {
+      return { kind: 'stall', text: maxText ? `· stalled ${maxText}` : '· stalled' }
+    }
+  }
+
+  return null
+}
 
 export default {
   id: 'work-fold',
@@ -170,10 +249,32 @@ export default {
           group.prepend(buildSummary())
         }
 
-        const button = (summary || summaryOf(group))?.querySelector('.wf-toggle')
+        const line = summary || summaryOf(group)
+        const button = line?.querySelector('.wf-toggle')
 
         if (button && button.getAttribute('aria-expanded') !== String(open)) {
           button.setAttribute('aria-expanded', String(open))
+        }
+
+        // Failure / stall marks on the folded line.
+        if (line) {
+          const alert = alertFor(group, running)
+          const kind = alert ? alert.kind : ''
+
+          if ((line.getAttribute('data-wf-alert') || '') !== kind) {
+            if (kind) {
+              line.setAttribute('data-wf-alert', kind)
+            } else {
+              line.removeAttribute('data-wf-alert')
+            }
+          }
+
+          const flag = line.querySelector('.wf-flag')
+          const text = alert ? alert.text : ''
+
+          if (flag && flag.textContent !== text) {
+            flag.textContent = text
+          }
         }
       }
 
@@ -234,10 +335,14 @@ export default {
 
     observer.observe(document.body, {
       attributes: true,
-      attributeFilter: ['data-message-streaming', 'data-state', 'aria-expanded'],
+      attributeFilter: ['data-message-streaming', 'data-state', 'aria-expanded', 'data-prolonged'],
       childList: true,
       subtree: true
     })
+
+    // The stall/timer marks change with time, not only with mutations: re-check
+    // once a second so the folded line turns stale on its own.
+    const tick = setInterval(() => schedule(0), 1000)
 
     ctx.onDispose(() => {
       disposed = true
@@ -247,6 +352,7 @@ export default {
         cancelTimer = null
       }
 
+      clearInterval(tick)
       observer.disconnect()
       document.removeEventListener('click', onClick, true)
       style.remove()
