@@ -9,7 +9,7 @@ Hermes Desktop 的八个小东西（单文件 ESM，无构建步骤）：
 | `work-fold/` | **work-fold** 过程折叠插件 | 一个 turn 的思考 + 工具等过程行折成一行 `Working`（点开看灰色过程），只留正文；运行中/已完成都生效；组内有工具失败 → `· N failed`（红），等太久/卡住 → `· stalled 1:23`（橙）标在折叠行上 |
 | `machine-icons/` | **machine-icons** 设备 emoji 插件 | 侧栏机器名前面加 emoji（本机 💻 / SSH 远程 ☁️ / Remote 🌐 / Cloud ☁️），点 emoji 可改自己的 |
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
-| `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
+| `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：今日活跃对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
 | `panel-width/` | **panel-width** 侧面板宽度插件 | 右侧面板（Overview / Browser / 文件预览 / …）：默认最窄 280px；出现任意 preview 标签（`preview-tile:*`：Browser、文件 / Markdown 预览、artifact 预览）或 terminal / review 在最前时加宽到 820px；都关掉只剩 Overview 时缩回最窄 |
 | `quiet-toggle/` | **quiet-toggle** 安静模式快捷键 | 一个全局热键（默认 `⌘⌥Q`）在「折叠（默认）」⇄「全部展开（app 原生）」之间切换：OFF 时 work-fold / auto-fold / items-fold 全停 |
 
@@ -112,12 +112,11 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 
 ## agent-pulse 行为
 
-- **侧栏 agent 卡片**：头像右上角是「打开的对话数」pill（该 agent 未关闭的 session tab 数 + workspace 主对话），右下角一颗状态灯：绿=有会话在运行（working）、黄=有会话在等你输入（waiting）、红=该会话收到 error 事件（5 分钟 TTL）、灰=空闲。
-- **agent 身份 = `connectionId::profile`**（卡片 agent prop 里的 connectionId + profile）：本机 `local::default`（Mac）和 `tx-vm::default`（tx-vm 机器的 default agent）是两个 agent，不能按 profile 名合并。tab 归属读 tiles 记录（tile 的 `ownerRoute`，没有则看 bucket：`conn:<cid>::<profile>` 或本机 `default` 桶）；workspace 主对话的归属依次查 tiles → owner hints（`hermes.desktop.sessionOwnerHints.v1`）→ `host.state.focusedSessionOwner`。最左栏 rail 也按这个 key 出行，所以两个机器的 default agent 各有各的头像和数字。
-- **最左侧栏看板项正下方**（插在看板所在的 `[data-slot="rail-plugins"]` 滚动区末尾，紧贴看板、上面一条 `.portal-rail-divider` 分割线）：**只有「有对话（count > 0）」的 agent 才出现头像按钮，没对话的跳过**；同样的数量徽标 + 状态灯。点击 → 聚焦该 agent 的对话：当前焦点属于它就按 tab 顺序循环到下一个，否则打开第一个开放的 tab（`host.openSession(id, { route: { connectionId, mode: local|remote, profile, targetProfile } })` —— 必须带 route，远端连接的会话才不会开错 backend）。
-- 数据来源：localStorage 布局树（`session-tile:` 列表 + `workspace` 主对话）、session tiles（bucket → profile）、`host.request('session.active_list')` 2.5s 轮询（runtime id ↔ stored id、status）、`host.onEvent('error' | 'message.start')`、`host.state.focusedStoredSessionId / focusedSessionProfile`；agent 的 `{ profile, connectionId, label }` 从卡片按钮的 React fiber 读。
-- 头像 artwork 直接 clone 自侧栏卡片的 `AgentOrb` DOM（`outerHTML`）；卡片未挂载（机器列表折叠）时用上次记下的快照，没有快照则显示首字母圆片。
-- 实现：`MutationObserver` + document 捕获阶段委托点击；diag 写 `hermes.plugin.agent-pulse.diag`（`{ agents, rail, summary }`）。
+- 头像数字表示本地自然日内发过消息的桌面对话数。同一对话多次发言只算一次，继续旧对话也计入。仅打开、模型回复、定时任务、看板任务都不增加计数。隐藏、归档或删除的会话不列入快捷栏。
+- 卡片右下角的状态灯独立显示工作、等待、错误或空闲状态。零条时隐藏数字，最左栏仅显示有活跃对话的智能体。
+- 按机器和 profile 区分智能体，按当天首次发言时间排列。点击头像打开最近发言的对话，已在该智能体的今日对话中时循环切换。悬停或按方向右键可选具体对话，按 Esc 收起。
+- 按连接读取 Hermes Desktop 的 `/api/profiles/sessions` 和 `/api/sessions/{id}/timeline`，按压缩链去重。消息事件、窗口回到前台和每 45 秒触发刷新。跨天清零，重启从 Hermes 重建。离线时无法恢复该连接的列表，已加载的结果在当前日内保留到下次读取成功。
+- 测试需要 Node 22 和 jsdom。运行 `node tests/agent-pulse.cjs` 验证模拟桌面交互。
 
 ### 注意
 

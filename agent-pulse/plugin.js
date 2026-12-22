@@ -1,30 +1,11 @@
-// agent-pulse — per-agent badge on the sidebar agent card:
-//   - a count pill on the avatar: how many conversations are open (unclosed tabs)
-//     for that agent;
-//   - a status light on the avatar: green = working, yellow = waiting on you,
-//     red = an error came back, grey = nothing going on.
-//
-// Agent identity = `${connectionId}::${profile}` (the card's agent prop). Two
-// connections can both run a "default" profile (local "Mac" + tx-vm's own
-// agent) — keying by profile alone merged their counts and their rail avatars.
-//
-// Data doors used (all best-effort — a door that fails just leaves its signal off):
-//   host.request('session.active_list')   -> live runtimes { id, session_key (stored id), status }
-//   host.onEvent('error' | 'message.start')-> error memory per session
-//   localStorage layout tree + session tiles -> which conversations are open tabs
-//   host.state.focusedStoredSessionId / focusedSessionProfile -> the chat in front
-//
-// DOM contract (portal sidebar, verified against the desktop source):
-//   [data-slot="agent-group"] > ... [data-slot="agent-heading"] > button.portal-agent-chat
-//     (the agent prop — { profile, connectionId, label } — is read from the React fiber
-//      of that button; a label match via host.profiles.list() is the fallback).
+// Quiet · Daily desktop conversations. Layout and runtime signals only drive status lights.
 import { host } from '@hermes/plugin-sdk'
 
 const ATTR = 'data-agent-pulse' // on our overlay span: light state
 const STYLE_ID = 'agent-pulse-style'
 const POLL_MS = 2500
 const ERROR_TTL_MS = 5 * 60 * 1000
-const RECENT_TTL_MS = 12 * 60 * 60 * 1000
+
 
 // Storage keys owned by the app (layout tree scope + the session tiles record).
 const LAYOUT_PREFIX = 'hermes.desktop.layoutTree.v2'
@@ -57,6 +38,14 @@ const CSS = `
 .agent-pulse-rail-btn[data-agent-pulse='off'] .agent-pulse-rail-dot { display: none; }
 .agent-pulse-rail-count { position: absolute; top: 0; right: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 1rem; height: 1rem; padding: 0 0.2rem; border-radius: 999px; background: var(--portal-sidebar-green, #22c55e); color: #fff; font-size: 0.625rem; font-weight: 600; line-height: 1; box-shadow: 0 0 0 2px var(--portal-sidebar-card, var(--ui-bg-primary, #fff)); }
 .agent-pulse-rail-count[data-tone='off'] { background: var(--portal-sidebar-dot-ink, #9ca3af); }
+.agent-pulse-menu { position:fixed; z-index:2147483640; box-sizing:border-box; width:min(19rem,90vw); max-height:min(23rem,85vh); overflow:auto; padding:6px; background:rgba(255,255,255,.97); color:#181818; border:1px solid color-mix(in srgb,currentColor 14%,transparent); border-radius:14px; box-shadow:0 8px 28px #0002; font-size:13px; -webkit-app-region:no-drag; }
+:root.dark .agent-pulse-menu { background:rgba(22,22,24,.97); color:#f5f5f5; }
+.agent-pulse-menu strong { display:block; padding:7px 9px; opacity:.72; font-weight:550; }
+.agent-pulse-menu button { display:flex; align-items:center; gap:12px; width:100%; padding:9px; border:0; border-radius:8px; font:inherit; text-align:left; color:inherit; background:transparent; cursor:pointer; }
+.agent-pulse-menu button:hover,.agent-pulse-menu button[aria-current] { background:color-mix(in srgb,currentColor 8%,transparent); }
+.agent-pulse-menu span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agent-pulse-menu time { opacity:.6; font-size:11px; font-variant-numeric:tabular-nums; }
+.agent-pulse-rail-btn { -webkit-app-region:no-drag; }
 `
 
 // Compatibility: Hermes Desktop >=1.0.8 <2.0.0 (tested 1.0.8 · a6a705983d · Electron 44).
@@ -90,7 +79,7 @@ const checkHermesCompat = id => {
 
 export default {
   id: 'agent-pulse',
-  name: 'Agent pulse: open-tab count + status light on agent avatars',
+  name: 'Agent pulse: daily active chats + status light on agent avatars',
 
   register(ctx) {
     checkHermesCompat('agent-pulse')
@@ -100,22 +89,150 @@ export default {
     let syncTimer = null
     let active = []
     const errors = new Map() // stored session id -> epoch ms of the last error
-    // Recently-active agents: { profile: { t, sid } }. Kept so an agent you were
-    // just chatting with stays on the rail after its turn finishes (the app
-    // replaces the workspace chat when you switch agents — no tab is left).
-    let recent = {}
+    // Local calendar boundaries also work on days with daylight saving changes.
+    const midnight = (offset = 0) => {
+      const d = new Date()
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset).getTime()
+    }
+    const millis = value => Number(value) * (Number(value) < 1e11 ? 1000 : 1)
+    let day = midnight()
+    const today = new Map()
+    const stamps = new Map()
+    let generation = 0
+    let refreshTimer
+    const pending = new Set()
+    const rerun = new Set()
+    const routes = new Map()
+    const failed = new Set()
+    const report = (key, err) => {
+      if (!failed.has(key)) console.warn('[agent-pulse]', key, err)
+      failed.add(key)
+    }
+    const api = (connectionId, path, profile) => window.hermesDesktop.api({
+      connectionId, ...(profile ? { profile } : {}), path, method: 'GET', passive: true, timeoutMs: 15000
+    })
 
-    try {
-      const saved = ctx.storage?.get?.('recent', null)
-
-      if (saved && typeof saved === 'object') {
-        recent = saved
-      }
-    } catch {
-      // storage is optional
+    async function prompts(route, id, start, end) {
+      const cursors = new Set()
+      let cursor = 0, first = Infinity, last = -Infinity
+      do {
+        if (disposed || cursors.has(cursor)) throw Error('Timeline interrupted')
+        cursors.add(cursor)
+        const query = new URLSearchParams({ profile: route.targetProfile, limit: 500, after_row_id: cursor })
+        const page = await api(route.connectionId, '/api/sessions/' + encodeURIComponent(id) + '/timeline?' + query, route.targetProfile)
+        for (const entry of page.entries) {
+          const time = millis(entry.timestamp)
+          if (time >= start && time < end) {
+            first = Math.min(first, time)
+            last = Math.max(last, time)
+          }
+        }
+        cursor = page.pagination?.has_more ? page.pagination.next_cursor : null
+      } while (cursor != null)
+      return Number.isFinite(first) ? { first, last } : null
     }
 
-    let recentPersistedAt = 0
+    async function loadConnection(connectionId) {
+      if (pending.has(connectionId)) { rerun.add(connectionId); return }
+      pending.add(connectionId)
+      const epoch = generation, start = day, end = midnight(1)
+      const stale = () => disposed || generation !== epoch || midnight() !== start
+      try {
+        const byProfile = new Map()
+        for (const [key, route] of routes) {
+          if (route.connectionId === connectionId) byProfile.set(route.targetProfile, key)
+        }
+        const next = new Map([...byProfile.values()].map(key => [key, new Map()]))
+        let offset = 0
+        const pages = new Set()
+        do {
+          const query = new URLSearchParams({ profile: 'all', order: 'recent', archived: 'exclude',
+            sources: 'local,desktop,gui', limit: 100, offset })
+          const page = await api(connectionId, '/api/profiles/sessions?' + query)
+          if (stale()) return
+          const rows = page.sessions
+          if (!Array.isArray(rows)) throw Error('Invalid sessions response')
+          for (const error of page.errors || []) {
+            next.delete(byProfile.get(error.profile))
+            report(connectionId + '::' + error.profile, error.error)
+          }
+          const signature = JSON.stringify(rows.map(row => row.id))
+          if (pages.has(signature)) throw Error('Repeated sessions page')
+          pages.add(signature)
+          for (const row of rows) {
+            const key = byProfile.get(row.profile) || agentKey(connectionId, row.profile)
+            const bucket = next.get(key)
+            if (!bucket || !row.id || row.hidden || row.archived || row.is_internal_child ||
+                !['local','desktop','gui'].includes(row.source) ||
+                (row.created_source && !['desktop','gui'].includes(row.created_source)) ||
+                millis(row.last_active ?? row.last_activity_at) < start) continue
+            const root = row._lineage_root_id || row.id
+            if (bucket.has(root)) continue
+            const stamp = JSON.stringify([row.id, row.last_active, row.message_count, row.transcript_revision])
+            const cacheKey = JSON.stringify([key, root])
+            let cached = stamps.get(cacheKey)
+            if (!cached || cached.stamp !== stamp || Date.now() - cached.at > 120000) {
+              try {
+                const times = await prompts(routes.get(key), row.id, start, end)
+                if (stale()) return
+                cached = { stamp, times, at: Date.now() }
+                stamps.set(cacheKey, cached)
+                failed.delete(cacheKey)
+              } catch (err) {
+                report(cacheKey, err)
+                const previous = today.get(key)?.find(x => x.root === root)
+                if (previous) bucket.set(root, previous)
+                continue
+              }
+            }
+            if (cached.times) bucket.set(root, { root, id: row.id, title: row.title || '未命名对话', ...cached.times })
+          }
+          offset += 100
+          if (rows.length < 100 || offset >= page.total ||
+              rows.some(row => !row.pinned && millis(row.last_active) < start)) break
+        } while (!stale())
+        if (stale()) return
+        for (const [key, bucket] of next) {
+          today.set(key, [...bucket.values()].sort((a,b) => b.last - a.last || a.id.localeCompare(b.id)))
+        }
+        failed.delete(connectionId)
+        scheduleSync(0)
+      } catch (err) {
+        if (!stale()) report(connectionId, err)
+      } finally {
+        pending.delete(connectionId)
+        if (!disposed && rerun.delete(connectionId)) void loadConnection(connectionId)
+      }
+    }
+
+    function refreshToday(delay = 250) {
+      if (disposed || refreshTimer) return
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null
+        for (const id of new Set([...routes.values()].map(r => r.connectionId))) void loadConnection(id)
+      }, delay)
+    }
+    function checkDay() {
+      if (day === midnight()) return
+      generation++
+      day = midnight()
+      today.clear()
+      stamps.clear()
+      closeMenu()
+      refreshToday(0)
+      scheduleSync(0)
+    }
+    function remember(info) {
+      const connectionId = info.connectionId || LOCAL_CONNECTION
+      const key = agentKey(connectionId, info.profile)
+      const targetProfile = info.targetProfile || info.profile
+      if (routes.get(key)?.targetProfile !== targetProfile) {
+        routes.set(key, { connectionId, profile: info.profile, targetProfile,
+          mode: info.mode || (connectionId === LOCAL_CONNECTION ? 'local' : 'remote') })
+        refreshToday()
+      }
+      return key
+    }
 
     const store = k => {
       try {
@@ -186,7 +303,7 @@ export default {
     // Identity = `${connectionId}::${profile}`: two machines can both run a "default"
     // profile (local "Mac" and tx-vm's own agent) — they must NOT merge into one.
     const LOCAL_CONNECTION = 'local'
-    const agentKey = (connectionId, profile) => `${connectionId || ''}::${profile}`
+    const agentKey = (connectionId, profile) => `${connectionId || LOCAL_CONNECTION}::${profile}`
 
     const bucketOwner = bucket => {
       if (bucket === BOT_BUCKET) {
@@ -262,15 +379,9 @@ export default {
     }
 
     // ---- the agent behind one DOM card (fiber → agent prop) -----------------------
-    const infoCache = new WeakMap()
+
 
     const agentInfo = btn => {
-      const cached = infoCache.get(btn)
-
-      if (cached) {
-        return cached
-      }
-
       const key = Object.keys(btn).find(k => k.startsWith('__reactFiber$'))
       let fiber = key ? btn[key] : null
       let depth = 0
@@ -288,8 +399,6 @@ export default {
                 ? props.agent.targetProfile
                 : props.agent.profile
           }
-
-          infoCache.set(btn, info)
 
           return info
         }
@@ -445,23 +554,13 @@ export default {
       }
 
       const live = liveByAgent.get(key) || { working: 0, waiting: 0 }
-      const liveTotal = live.working + live.waiting
-      const genuine = tabs.length > 0 || liveTotal > 0
-
       const now = Date.now()
-      const rec = recent[key]
-      const recFresh = rec && rec.sid && now - (rec.t || 0) < RECENT_TTL_MS
-
-      if (!genuine && recFresh && !tabs.includes(rec.sid)) {
-        tabs.push(rec.sid)
-      }
-
       const hasError = tabs.some(id => now - (errors.get(id) || 0) < ERROR_TTL_MS)
       const waiting = live.waiting > 0 || tabs.some(id => active.some(a => a.storedId === id && a.status === 'waiting'))
       const working = live.working > 0 || tabs.some(id => active.some(a => a.storedId === id && a.status === 'working'))
       const light = hasError ? 'red' : waiting ? 'yellow' : working ? 'green' : 'off'
 
-      return { count: Math.max(tabs.length, liveTotal), light, tabs, genuine }
+      return { count: today.get(key)?.length || 0, light }
     }
 
     // ---- paint -----------------------------------------------------------------
@@ -470,28 +569,8 @@ export default {
       owners = tabsByOwner()
     }
 
-    // ---- leftmost rail: one avatar per agent that HAS open conversations ---------
-    const knownAgents = new Map() // agentKey -> { label, avatar } learned from the agent cards
+    const knownAgents = new Map()
     let railSig = ''
-    let railTabs = new Map()
-
-    const buildRailRow = (key, meta) => {
-      const { count, light, tabs } = compute(key)
-
-      if (count <= 0) {
-        return null
-      }
-
-      return {
-        key,
-        label: (meta && meta.label) || key,
-        avatar: (meta && meta.avatar) || '',
-        count,
-        light,
-        tabs
-      }
-    }
-
     const syncRail = rows => {
       const nav = document.querySelector('[data-slot="global-nav"]')
 
@@ -503,7 +582,7 @@ export default {
 
       if (!rows.length) {
         railSig = ''
-        railTabs = new Map()
+        closeMenu()
 
         if (container) {
           container.remove()
@@ -514,12 +593,13 @@ export default {
 
       const sig = JSON.stringify(rows.map(row => [row.key, row.label, row.count, row.light, row.avatar]))
 
+      if (menu && menu.dataset.signature !== menuSignature(menu.dataset.agentProfile)) closeMenu()
       if (container && sig === railSig) {
         return
       }
 
       railSig = sig
-      railTabs = new Map(rows.map(row => [row.key, row.tabs]))
+      closeMenu()
 
       if (!container) {
         // right below the plugin pages (kanban) INSIDE their scroller, so the flex:1
@@ -558,7 +638,11 @@ export default {
         btn.setAttribute(ATTR, row.light)
         btn.setAttribute('data-count', String(row.count))
         btn.setAttribute('aria-label', `${row.label} · ${row.count}`)
-        btn.title = `${row.label} · ${row.count}`
+        btn.onmouseenter = () => showMenu(btn)
+        btn.onmouseleave = deferClose
+        btn.onkeydown = e => {
+          if (e.key === 'ArrowRight') { showMenu(btn); menu?.querySelector('button')?.focus() }
+        }
 
         if (row.avatar) {
           const holder = document.createElement('span')
@@ -585,55 +669,85 @@ export default {
       }
     }
 
-    const railClick = event => {
-      const target = event.target instanceof Element ? event.target.closest('.agent-pulse-rail-btn') : null
-
-      if (!target) {
-        return
-      }
-
-      event.preventDefault()
-      event.stopPropagation()
-
-      const key = target.getAttribute('data-agent-profile') || ''
-      const tabs = railTabs.get(key) || []
-
-      if (!tabs.length) {
-        return
-      }
-
-      let next = tabs[0]
-
+    let menu, hideTimer, selection = 0
+    function closeMenu() {
+      clearTimeout(hideTimer)
+      menu?.remove()
+      menu = null
+    }
+    const deferClose = () => { clearTimeout(hideTimer); hideTimer = setTimeout(closeMenu, 220) }
+    const focusedId = key => {
+      const owner = host.state.focusedSessionOwner?.get?.()
+      const id = host.state.focusedStoredSessionId?.get?.()
+      const ownerKey = owner?.profile ? agentKey(owner.connectionId, owner.profile) : ownerOf(id)
+      return ownerKey === key ? id : null
+    }
+    async function openChat(key, id) {
+      closeMenu()
+      checkDay()
+      if (!today.get(key)?.some(item => item.id === id)) return
+      const token = ++selection
       try {
-        const focused = host.state.focusedStoredSessionId.get()
-        const index = tabs.indexOf(focused)
-
-        if (index >= 0) {
-          next = tabs[(index + 1) % tabs.length]
-        }
-      } catch {
-        // fall back to the first open tab
-      }
-
-      try {
-        // The key is `${connectionId}::${profile}` — an open without the route
-        // lands on the launch backend and fails for a remote connection's chat.
-        const sep = key.indexOf('::')
-        const connectionId = sep > 0 ? key.slice(0, sep) : LOCAL_CONNECTION
-        const profile = sep > 0 ? key.slice(sep + 2) : key
-        const route = {
-          connectionId,
-          mode: connectionId === LOCAL_CONNECTION ? 'local' : 'remote',
-          profile,
-          targetProfile: profile
-        }
-
-        void Promise.resolve(host.openSession(next, { route })).catch(() => {})
-      } catch {
-        // no open door — nothing to do
+        await host.openSession(id, { route: routes.get(key), awaitHydration: true, expectHistory: true })
+      } catch (err) {
+        if (disposed || token !== selection || /superseded/i.test(String(err))) return
+        console.warn('[agent-pulse] openSession', err)
+        host.notifyError?.('无法打开对话，请检查连接后重试')
+        refreshToday()
       }
     }
-
+    const menuSignature = key => JSON.stringify(today.get(key)?.map(({id, title, last}) => [id, title, last]))
+    function showMenu(btn) {
+      closeMenu()
+      checkDay()
+      const key = btn.dataset.agentProfile
+      const items = today.get(key)
+      if (!items?.length) return
+      menu = document.createElement('div')
+      menu.className = 'agent-pulse-menu'
+      menu.dataset.agentProfile = key
+      menu.dataset.signature = menuSignature(key)
+      const heading = document.createElement('strong')
+      heading.textContent = (knownAgents.get(key)?.label || key) + ' · 今日 ' + items.length
+      menu.append(heading)
+      const focused = focusedId(key)
+      for (const item of items) {
+        const line = document.createElement('button')
+        line.type = 'button'
+        const label = document.createElement('span')
+        label.textContent = item.title
+        label.title = item.title
+        const time = document.createElement('time')
+        time.textContent = new Date(item.last).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+        line.append(label, time)
+        if (focused === item.id || focused === item.root) line.setAttribute('aria-current', 'true')
+        line.onclick = () => void openChat(key, item.id)
+        menu.append(line)
+      }
+      menu.onmouseenter = () => clearTimeout(hideTimer)
+      menu.onmouseleave = deferClose
+      document.body.append(menu)
+      const box = btn.getBoundingClientRect()
+      menu.style.left = Math.max(4, Math.min(innerWidth - menu.offsetWidth - 6, box.right + 6)) + 'px'
+      menu.style.top = Math.max(6, Math.min(innerHeight - menu.offsetHeight - 6, box.top)) + 'px'
+    }
+    const dismiss = event => {
+      if (event.key === 'Escape' || (event.type === 'pointerdown' && !menu?.contains(event.target))) closeMenu()
+    }
+    const railClick = event => {
+      const btn = event.target.closest?.('.agent-pulse-rail-btn')
+      if (!btn) return
+      event.preventDefault()
+      event.stopPropagation()
+      const key = btn.dataset.agentProfile
+      const items = today.get(key)
+      if (!items?.length) return
+      const focused = focusedId(key)
+      const index = items.findIndex(item => item.id === focused || item.root === focused)
+      void openChat(key, items[(index + 1) % items.length].id)
+    }
+    document.addEventListener('keydown', dismiss, true)
+    document.addEventListener('pointerdown', dismiss, true)
     document.addEventListener('click', railClick, true)
 
     const sync = () => {
@@ -646,15 +760,7 @@ export default {
       const summary = {}
       liveByAgent = new Map()
 
-      let focusedKey = null
-
-      try {
-        const owner = host.state.focusedSessionOwner.get()
-        focusedKey = owner ? agentKey(owner.connectionId, owner.profile) : null
-      } catch {
-        // bonus signal
-      }
-
+      checkDay()
       for (const group of document.querySelectorAll('[data-slot="agent-group"]')) {
         const btn = group.querySelector('[data-slot="agent-heading"] .portal-agent-chat')
 
@@ -668,7 +774,7 @@ export default {
           continue
         }
 
-        const key = agentKey(info.connectionId, info.profile)
+        const key = remember(info)
 
         liveByAgent.set(key, liveStats(group))
 
@@ -686,22 +792,7 @@ export default {
           btn.appendChild(pulse)
         }
 
-        const { count, light, genuine } = compute(key)
-
-        if (genuine) {
-          let sid = recent[key] && recent[key].sid ? recent[key].sid : null
-
-          try {
-            if (focusedKey === key) {
-              sid = host.state.focusedStoredSessionId.get() || sid
-            }
-          } catch {
-            // bonus signal
-          }
-
-          recent[key] = { t: Date.now(), sid }
-        }
-
+        const { count, light } = compute(key)
         const state = pulse.getAttribute(ATTR) || ''
 
         if (state !== light) {
@@ -710,7 +801,7 @@ export default {
 
         const countText = String(count)
 
-        if (pulse.getAttribute('data-count') !== countText) {
+        if (pulse.getAttribute('data-count') !== countText || state !== light) {
           pulse.setAttribute('data-count', countText)
           pulse.querySelector('.agent-pulse-count').textContent = countText
           pulse.querySelector('.agent-pulse-count').setAttribute('data-tone', light === 'off' ? 'off' : 'on')
@@ -726,48 +817,14 @@ export default {
         summary[label] = { count, light, v: btn.getBoundingClientRect().width > 0 ? 1 : 0 }
       }
 
-      if (Date.now() - recentPersistedAt > 5000) {
-        recentPersistedAt = Date.now()
-
-        for (const k of Object.keys(recent)) {
-          if (Date.now() - ((recent[k] && recent[k].t) || 0) > RECENT_TTL_MS) {
-            delete recent[k]
-          }
-        }
-
-        try {
-          ctx.storage?.set?.('recent', recent)
-        } catch {
-          // optional
-        }
-      }
-
-      // rail rows: ONLY agents with at least one open conversation; the rest pass
       const rail = []
-      const seen = new Set()
-
-      for (const [key, meta] of knownAgents) {
-        const row = buildRailRow(key, meta)
-
-        if (row) {
-          rail.push(row)
-          seen.add(key)
-        }
+      for (const [key, items] of today) {
+        if (!items.length) continue
+        const meta = knownAgents.get(key)
+        const first = items.reduce((min, item) => Math.min(min, item.first), Infinity)
+        rail.push({ key, label: meta?.label || routes.get(key).profile, avatar: meta?.avatar || '', first, ...compute(key) })
       }
-
-      for (const key of new Set(owners.values())) {
-        if (seen.has(key)) {
-          continue
-        }
-
-        const row = buildRailRow(key, null)
-
-        if (row) {
-          rail.push(row)
-          seen.add(key)
-        }
-      }
-
+      rail.sort((a,b) => a.first - b.first || a.key.localeCompare(b.key))
       syncRail(rail)
 
       diag({ agents: Object.keys(summary).length, rail: rail.length, summary })
@@ -827,8 +884,12 @@ export default {
     observer.observe(document.body, { childList: true, subtree: true, characterData: false })
 
     host.onEvent('error', recordError)
-    host.onEvent('message.start', clearErrorFor)
+    host.onEvent('message.start', event => {
+      clearErrorFor(event)
+      refreshToday(450)
+    })
     host.onEvent('message.complete', () => {
+      refreshToday()
       void refreshActive()
     })
 
@@ -837,8 +898,20 @@ export default {
       scheduleSync(0)
     }
 
+    host.agents?.().then(roster => {
+      if (disposed) return
+      for (const info of roster.agents || []) {
+        if (!info.profile) continue
+        const key = remember(info)
+        if (!knownAgents.has(key)) knownAgents.set(key, { label: info.label || info.profile })
+      }
+    }).catch(err => report('roster', err))
+    const onFocus = () => { checkDay(); refreshToday() }
+    window.addEventListener('focus', onFocus)
+    const reconcile = setInterval(() => refreshToday(), 45000)
     void poll()
     pollTimer = setInterval(() => {
+      checkDay()
       void poll()
     }, POLL_MS)
 
@@ -855,6 +928,12 @@ export default {
         syncTimer = null
       }
 
+      clearInterval(reconcile)
+      clearTimeout(refreshTimer)
+      closeMenu()
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('keydown', dismiss, true)
+      document.removeEventListener('pointerdown', dismiss, true)
       observer.disconnect()
       style.remove()
       document.removeEventListener('click', railClick, true)
