@@ -4,6 +4,10 @@
 //   - a status light on the avatar: green = working, yellow = waiting on you,
 //     red = an error came back, grey = nothing going on.
 //
+// Agent identity = `${connectionId}::${profile}` (the card's agent prop). Two
+// connections can both run a "default" profile (local "Mac" + tx-vm's own
+// agent) — keying by profile alone merged their counts and their rail avatars.
+//
 // Data doors used (all best-effort — a door that fails just leaves its signal off):
 //   host.request('session.active_list')   -> live runtimes { id, session_key (stored id), status }
 //   host.onEvent('error' | 'message.start')-> error memory per session
@@ -178,9 +182,28 @@ export default {
       return found
     }
 
-    // ---- which agent owns a tab: the tiles record is bucketed by profile ---------
-    const tabsByProfile = () => {
-      const map = new Map() // storedSessionId -> profile
+    // ---- who owns a tab: the tiles record (ownerRoute / bucket), connection-scoped ----
+    // Identity = `${connectionId}::${profile}`: two machines can both run a "default"
+    // profile (local "Mac" and tx-vm's own agent) — they must NOT merge into one.
+    const LOCAL_CONNECTION = 'local'
+    const agentKey = (connectionId, profile) => `${connectionId || ''}::${profile}`
+
+    const bucketOwner = bucket => {
+      if (bucket === BOT_BUCKET) {
+        return null
+      }
+
+      const sep = bucket.lastIndexOf('::')
+
+      if (bucket.startsWith('conn:') && sep > 'conn:'.length) {
+        return { connectionId: bucket.slice('conn:'.length, sep), profile: bucket.slice(sep + 2) }
+      }
+
+      return { connectionId: LOCAL_CONNECTION, profile: bucket }
+    }
+
+    const tabsByOwner = () => {
+      const map = new Map() // storedSessionId -> agentKey
       const record = parse(store(TILES_KEY))
 
       if (!record || typeof record !== 'object') {
@@ -192,18 +215,50 @@ export default {
           continue
         }
 
-        const profile = bucket === BOT_BUCKET ? null : bucket.slice(bucket.lastIndexOf('::') >= 0 ? bucket.lastIndexOf('::') + 2 : 0)
+        const fromBucket = bucketOwner(bucket)
 
         for (const tile of tiles) {
           const id = tile && tile.storedSessionId
+          const route = tile && tile.ownerRoute
+          const owner =
+            route && typeof route.profile === 'string'
+              ? {
+                  connectionId: typeof route.connectionId === 'string' ? route.connectionId : LOCAL_CONNECTION,
+                  profile: route.profile
+                }
+              : fromBucket
 
-          if (typeof id === 'string' && profile) {
-            map.set(id, profile)
+          if (typeof id === 'string' && owner && owner.profile) {
+            map.set(id, agentKey(owner.connectionId, owner.profile))
           }
         }
       }
 
       return map
+    }
+
+    // Owner hints the app records when a chat is opened: a persisted LRU list of
+    // [storedSessionId, { connectionId, profile, targetProfile? }] pairs.
+    const OWNER_HINTS_KEY = 'hermes.desktop.sessionOwnerHints.v1'
+
+    const hintOwner = id => {
+      if (!id) {
+        return null
+      }
+
+      const list = parse(store(OWNER_HINTS_KEY))
+
+      if (Array.isArray(list)) {
+        for (let i = list.length - 1; i >= 0; i -= 1) {
+          const entry = list[i]
+
+          if (Array.isArray(entry) && entry[0] === id && entry[1] && typeof entry[1].profile === 'string') {
+            return agentKey(entry[1].connectionId, entry[1].profile)
+          }
+        }
+      }
+
+      return null
     }
 
     // ---- the agent behind one DOM card (fiber → agent prop) -----------------------
@@ -291,8 +346,6 @@ export default {
     // cards carry a [data-slot="collapsed-live-rollup"][data-state=...] plus
     // data-working="true" on the heading. Reading those mirrors exactly what the
     // user sees as "N working", and unlike session.active_list it is per-agent.
-    let liveByProfile = new Map()
-
     const LIVE_STATES = new Set(['working', 'background', 'delegating', 'stalled', 'needs-input'])
 
     const liveStats = group => {
@@ -344,9 +397,20 @@ export default {
     // ---- compute one agent's count + light ---------------------------------------
     let openIds = []
     let owners = new Map()
+    let liveByAgent = new Map()
 
-    const compute = profile => {
-      const tabs = openIds.filter(id => owners.get(id) === profile)
+    // The connection-qualified owner of a stored session id (best-effort):
+    // tile record first, then the app's owner hints.
+    const ownerOf = id => {
+      if (!id) {
+        return null
+      }
+
+      return owners.get(id) || hintOwner(id)
+    }
+
+    const compute = key => {
+      const tabs = openIds.filter(id => owners.get(id) === key)
 
       try {
         // the 'workspace' pane = the primary chat beside the tile tabs: its stored id
@@ -354,8 +418,9 @@ export default {
         if (hasWorkspacePane) {
           const runtime = host.state.activeSessionId.get()
           const stored = runtime ? active.find(a => a.runtimeId === runtime)?.storedId : null
+          const owner = ownerOf(stored)
 
-          if (stored && host.state.focusedSessionProfile.get() === profile && !tabs.includes(stored)) {
+          if (stored && owner === key && !tabs.includes(stored)) {
             tabs.push(stored)
           }
         }
@@ -365,21 +430,22 @@ export default {
 
       try {
         const focused = host.state.focusedStoredSessionId.get()
-        const focusedProfile = host.state.focusedSessionProfile.get()
+        const focusedOwner = host.state.focusedSessionOwner.get()
+        const focusedKey = focusedOwner ? agentKey(focusedOwner.connectionId, focusedOwner.profile) : null
 
-        if (focused && focusedProfile === profile && !tabs.includes(focused)) {
+        if (focused && focusedKey === key && !tabs.includes(focused)) {
           tabs.push(focused)
         }
       } catch {
         // state atoms are only a bonus signal
       }
 
-      const live = liveByProfile.get(profile) || { working: 0, waiting: 0 }
+      const live = liveByAgent.get(key) || { working: 0, waiting: 0 }
       const liveTotal = live.working + live.waiting
       const genuine = tabs.length > 0 || liveTotal > 0
 
       const now = Date.now()
-      const rec = recent[profile]
+      const rec = recent[key]
       const recFresh = rec && rec.sid && now - (rec.t || 0) < RECENT_TTL_MS
 
       if (!genuine && recFresh && !tabs.includes(rec.sid)) {
@@ -397,24 +463,24 @@ export default {
     // ---- paint -----------------------------------------------------------------
     const readLocal = () => {
       openIds = openTabs()
-      owners = tabsByProfile()
+      owners = tabsByOwner()
     }
 
     // ---- leftmost rail: one avatar per agent that HAS open conversations ---------
-    const knownAgents = new Map() // profile -> { label, avatar } learned from the agent cards
+    const knownAgents = new Map() // agentKey -> { label, avatar } learned from the agent cards
     let railSig = ''
     let railTabs = new Map()
 
-    const buildRailRow = (profile, meta) => {
-      const { count, light, tabs } = compute(profile)
+    const buildRailRow = (key, meta) => {
+      const { count, light, tabs } = compute(key)
 
       if (count <= 0) {
         return null
       }
 
       return {
-        profile,
-        label: (meta && meta.label) || profile,
+        key,
+        label: (meta && meta.label) || key,
         avatar: (meta && meta.avatar) || '',
         count,
         light,
@@ -442,14 +508,14 @@ export default {
         return
       }
 
-      const sig = JSON.stringify(rows.map(row => [row.profile, row.label, row.count, row.light, row.avatar]))
+      const sig = JSON.stringify(rows.map(row => [row.key, row.label, row.count, row.light, row.avatar]))
 
       if (container && sig === railSig) {
         return
       }
 
       railSig = sig
-      railTabs = new Map(rows.map(row => [row.profile, row.tabs]))
+      railTabs = new Map(rows.map(row => [row.key, row.tabs]))
 
       if (!container) {
         // right below the plugin pages (kanban) INSIDE their scroller, so the flex:1
@@ -484,7 +550,7 @@ export default {
         const btn = document.createElement('button')
         btn.type = 'button'
         btn.className = 'agent-pulse-rail-btn'
-        btn.setAttribute('data-agent-profile', row.profile)
+        btn.setAttribute('data-agent-profile', row.key)
         btn.setAttribute(ATTR, row.light)
         btn.setAttribute('data-count', String(row.count))
         btn.setAttribute('aria-label', `${row.label} · ${row.count}`)
@@ -500,7 +566,7 @@ export default {
         } else {
           const initial = document.createElement('span')
           initial.className = 'agent-pulse-rail-initial'
-          initial.textContent = String(row.label || row.profile || '?').slice(0, 1).toUpperCase()
+          initial.textContent = String(row.label || row.key || '?').slice(0, 1).toUpperCase()
           btn.appendChild(initial)
         }
 
@@ -561,7 +627,16 @@ export default {
       readLocal()
 
       const summary = {}
-      liveByProfile = new Map()
+      liveByAgent = new Map()
+
+      let focusedKey = null
+
+      try {
+        const owner = host.state.focusedSessionOwner.get()
+        focusedKey = owner ? agentKey(owner.connectionId, owner.profile) : null
+      } catch {
+        // bonus signal
+      }
 
       for (const group of document.querySelectorAll('[data-slot="agent-group"]')) {
         const btn = group.querySelector('[data-slot="agent-heading"] .portal-agent-chat')
@@ -576,7 +651,9 @@ export default {
           continue
         }
 
-        liveByProfile.set(info.profile, liveStats(group))
+        const key = agentKey(info.connectionId, info.profile)
+
+        liveByAgent.set(key, liveStats(group))
 
         let pulse = btn.querySelector(':scope > .agent-pulse')
 
@@ -592,20 +669,20 @@ export default {
           btn.appendChild(pulse)
         }
 
-        const { count, light, genuine } = compute(info.profile)
+        const { count, light, genuine } = compute(key)
 
         if (genuine) {
-          let sid = recent[info.profile] && recent[info.profile].sid ? recent[info.profile].sid : null
+          let sid = recent[key] && recent[key].sid ? recent[key].sid : null
 
           try {
-            if (host.state.focusedSessionProfile.get() === info.profile) {
+            if (focusedKey === key) {
               sid = host.state.focusedStoredSessionId.get() || sid
             }
           } catch {
             // bonus signal
           }
 
-          recent[info.profile] = { t: Date.now(), sid }
+          recent[key] = { t: Date.now(), sid }
         }
 
         const state = pulse.getAttribute(ATTR) || ''
@@ -624,10 +701,10 @@ export default {
 
         // remember the agent's label + artwork even if the card unmounts later
         const avatarEl = btn.querySelector('.portal-agent-avatar')
-        const prev = knownAgents.get(info.profile)
+        const prev = knownAgents.get(key)
         const label = info.label || info.profile
 
-        knownAgents.set(info.profile, { label, avatar: (avatarEl && avatarEl.outerHTML) || (prev && prev.avatar) || '' })
+        knownAgents.set(key, { label, avatar: (avatarEl && avatarEl.outerHTML) || (prev && prev.avatar) || '' })
 
         summary[label] = { count, light, v: btn.getBoundingClientRect().width > 0 ? 1 : 0 }
       }
@@ -652,25 +729,25 @@ export default {
       const rail = []
       const seen = new Set()
 
-      for (const [profile, meta] of knownAgents) {
-        const row = buildRailRow(profile, meta)
+      for (const [key, meta] of knownAgents) {
+        const row = buildRailRow(key, meta)
 
         if (row) {
           rail.push(row)
-          seen.add(profile)
+          seen.add(key)
         }
       }
 
-      for (const profile of new Set(owners.values())) {
-        if (seen.has(profile)) {
+      for (const key of new Set(owners.values())) {
+        if (seen.has(key)) {
           continue
         }
 
-        const row = buildRailRow(profile, null)
+        const row = buildRailRow(key, null)
 
         if (row) {
           rail.push(row)
-          seen.add(profile)
+          seen.add(key)
         }
       }
 

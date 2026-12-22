@@ -111,6 +111,7 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 ## agent-pulse 行为
 
 - **侧栏 agent 卡片**：头像右上角是「打开的对话数」pill（该 agent 未关闭的 session tab 数 + workspace 主对话），右下角一颗状态灯：绿=有会话在运行（working）、黄=有会话在等你输入（waiting）、红=该会话收到 error 事件（5 分钟 TTL）、灰=空闲。
+- **agent 身份 = `connectionId::profile`**（卡片 agent prop 里的 connectionId + profile）：本机 `local::default`（Mac）和 `tx-vm::default`（tx-vm 机器的 default agent）是两个 agent，不能按 profile 名合并。tab 归属读 tiles 记录（tile 的 `ownerRoute`，没有则看 bucket：`conn:<cid>::<profile>` 或本机 `default` 桶）；workspace 主对话的归属依次查 tiles → owner hints（`hermes.desktop.sessionOwnerHints.v1`）→ `host.state.focusedSessionOwner`。最左栏 rail 也按这个 key 出行，所以两个机器的 default agent 各有各的头像和数字。
 - **最左侧栏看板项正下方**（插在看板所在的 `[data-slot="rail-plugins"]` 滚动区末尾，紧贴看板、上面一条 `.portal-rail-divider` 分割线）：**只有「有对话（count > 0）」的 agent 才出现头像按钮，没对话的跳过**；同样的数量徽标 + 状态灯。点击 → 聚焦该 agent 的对话：当前焦点属于它就按 tab 顺序循环到下一个，否则打开第一个开放的 tab（`host.openSession`）。
 - 数据来源：localStorage 布局树（`session-tile:` 列表 + `workspace` 主对话）、session tiles（bucket → profile）、`host.request('session.active_list')` 2.5s 轮询（runtime id ↔ stored id、status）、`host.onEvent('error' | 'message.start')`、`host.state.focusedStoredSessionId / focusedSessionProfile`；agent 的 `{ profile, connectionId, label }` 从卡片按钮的 React fiber 读。
 - 头像 artwork 直接 clone 自侧栏卡片的 `AgentOrb` DOM（`outerHTML`）；卡片未挂载（机器列表折叠）时用上次记下的快照，没有快照则显示首字母圆片。
