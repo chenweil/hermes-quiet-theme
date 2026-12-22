@@ -136,11 +136,42 @@ const alertFor = (group, running) => {
   return null
 }
 
+// Compatibility: Hermes Desktop >=1.0.8 <2.0.0 (tested 1.0.8 · a6a705983d · Electron 44).
+// Hermes' HermesPlugin export has no version field, so the range lives in this comment + the
+// README 兼容性 section; register() logs a console.error when the running app is out of it.
+const HERMES_COMPAT = '>=1.0.8 <2.0.0'
+
+const checkHermesCompat = id => {
+  try {
+    const pending = window.hermesDesktop?.getVersion?.()
+
+    if (pending && typeof pending.then === 'function') {
+      pending
+        .then(info => {
+          const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(info?.appVersion || ''))
+          const v = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+          const outside = v && (v[0] > 1 || (v[0] === 1 && v[1] === 0 && v[2] < 8))
+
+          if (outside) {
+            console.error(
+              `[${id}] built for Hermes Desktop ${HERMES_COMPAT}, this is ${info.appVersion} — the DOM contract may have changed; check README 兼容性 / update the plugin`
+            )
+          }
+        })
+        .catch(() => {})
+    }
+  } catch {
+    // version probe is best-effort
+  }
+}
+
 export default {
   id: 'work-fold',
   name: 'Fold a turn\'s work into one line',
 
   register(ctx) {
+    checkHermesCompat('work-fold')
+
     let disposed = false
     let cancelTimer = null
     let lastDiag = ''
@@ -190,6 +221,23 @@ export default {
       let own = 0
       let collapsed = 0
       let openCount = 0
+
+      // Quiet mode off (quiet-toggle): give the app's native transcript back.
+      if (document.documentElement.hasAttribute('data-quiet-off')) {
+        for (const group of groups) {
+          if (group.hasAttribute(ROOT_ATTR)) {
+            group.removeAttribute(ROOT_ATTR)
+          }
+
+          const summary = summaryOf(group)
+
+          if (summary) {
+            summary.remove()
+          }
+        }
+
+        return
+      }
 
       for (const group of groups) {
         // A live group: a message still streaming, or a wait row (the app's own
@@ -330,6 +378,9 @@ export default {
     }
 
     document.addEventListener('click', onClick, true)
+
+    // quiet-toggle flipped the global quiet mode: resync now.
+    ctx.addEventListener(window, 'hermes-quiet-change', () => schedule(0))
 
     const observer = new MutationObserver(() => schedule())
 

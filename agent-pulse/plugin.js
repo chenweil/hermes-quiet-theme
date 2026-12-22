@@ -55,11 +55,42 @@ const CSS = `
 .agent-pulse-rail-count[data-tone='off'] { background: var(--portal-sidebar-dot-ink, #9ca3af); }
 `
 
+// Compatibility: Hermes Desktop >=1.0.8 <2.0.0 (tested 1.0.8 · a6a705983d · Electron 44).
+// Hermes' HermesPlugin export has no version field, so the range lives in this comment + the
+// README 兼容性 section; register() logs a console.error when the running app is out of it.
+const HERMES_COMPAT = '>=1.0.8 <2.0.0'
+
+const checkHermesCompat = id => {
+  try {
+    const pending = window.hermesDesktop?.getVersion?.()
+
+    if (pending && typeof pending.then === 'function') {
+      pending
+        .then(info => {
+          const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(info?.appVersion || ''))
+          const v = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+          const outside = v && (v[0] > 1 || (v[0] === 1 && v[1] === 0 && v[2] < 8))
+
+          if (outside) {
+            console.error(
+              `[${id}] built for Hermes Desktop ${HERMES_COMPAT}, this is ${info.appVersion} — the DOM contract may have changed; check README 兼容性 / update the plugin`
+            )
+          }
+        })
+        .catch(() => {})
+    }
+  } catch {
+    // version probe is best-effort
+  }
+}
+
 export default {
   id: 'agent-pulse',
   name: 'Agent pulse: open-tab count + status light on agent avatars',
 
   register(ctx) {
+    checkHermesCompat('agent-pulse')
+
     let disposed = false
     let pollTimer = null
     let syncTimer = null

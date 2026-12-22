@@ -1,6 +1,6 @@
 # hermes-quiet-theme
 
-Hermes Desktop 的七个小东西（单文件 ESM，无构建步骤）：
+Hermes Desktop 的八个小东西（单文件 ESM，无构建步骤）：
 
 | 目录 | 是什么 | 作用 |
 |---|---|---|
@@ -11,6 +11,7 @@ Hermes Desktop 的七个小东西（单文件 ESM，无构建步骤）：
 | `items-fold/` | **items-fold** 列表折叠插件 | Overview 的「项目」列表默认只显示 10 行，点「显示全部 N」展开（可滚动）；分类 chip 最多 4 个，多的收进「…」 |
 | `agent-pulse/` | **agent-pulse** 头像脉冲插件 | 侧栏 agent 头像：打开的对话数徽标 + 状态灯（绿=处理中 / 黄=等你输入 / 红=出错）；最左侧栏看板项正下方（分割线隔开）给有对话的 agent 显示头像，点击聚焦该 agent 的对话 |
 | `panel-width/` | **panel-width** 侧面板宽度插件 | 右侧面板（Overview / Browser / 文件预览 / …）：默认最窄 280px；出现任意 preview 标签（`preview-tile:*`：Browser、文件 / Markdown 预览、artifact 预览）或 terminal / review 在最前时加宽到 820px；都关掉只剩 Overview 时缩回最窄 |
+| `quiet-toggle/` | **quiet-toggle** 安静模式快捷键 | 一个全局热键（默认 `⌘⌥Q`）在「折叠（默认）」⇄「全部展开（app 原生）」之间切换：OFF 时 work-fold / auto-fold / items-fold 全停 |
 
 ## 安装（从 GitHub）
 
@@ -23,6 +24,7 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - 项目列表折叠：`chenweil/hermes-quiet-theme#items-fold`
 - 头像脉冲：`chenweil/hermes-quiet-theme#agent-pulse`
 - 侧面板宽度：`chenweil/hermes-quiet-theme#panel-width`
+- 安静模式快捷键：`chenweil/hermes-quiet-theme#quiet-toggle`
 
 或一键链接（Deep Link，会弹确认对话框，Desktop 组件打勾确认后才装）：
 
@@ -33,19 +35,40 @@ Hermes Desktop：**Capabilities → Plugins → Install from Git**，填仓库 +
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23items-fold`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23agent-pulse`
 - `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23panel-width`
+- `hermes://plugin/install?repo=chenweil/hermes-quiet-theme%23quiet-toggle`
 
 装完落在 `~/.hermes/desktop-plugins/<name>/`（热加载）。
 
 也可以手动（会失去 Git 安装来源记录）：
 
 ```bash
-cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width ~/.hermes/desktop-plugins/
+cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width quiet-toggle ~/.hermes/desktop-plugins/
 ```
 
 然后 ⌘K → **Reload desktop plugins**（新文件夹通常也会被目录 watch 自动发现）。
 
 - 主题：设置 → 外观 → 主题 → 选 **Quiet**。
-- auto-fold / work-fold / machine-icons / items-fold / agent-pulse / panel-width 默认启用（`defaultEnabled` 默认 true），无需额外设置。
+- auto-fold / work-fold / machine-icons / items-fold / agent-pulse / panel-width / quiet-toggle 默认启用（`defaultEnabled` 默认 true），无需额外设置。
+
+## 兼容性
+
+- **测试环境**：Hermes Desktop（`hermes` v1.0.8 · git `a6a705983d` · Electron 44，2026-12-19）· macOS。
+- **版本范围**：`hermes >=1.0.8 <2.0.0`。Hermes 的 `HermesPlugin` 导出没有版本字段，SDK 也没有 `engines` / 版本门槛，所以范围写在每个 `plugin.js` 的 `HERMES_COMPAT` 常量 + 这段 README 里。每个插件 `register()` 会用 `window.hermesDesktop.getVersion()` 读 `appVersion`，不在范围里就在 console 打一条 `console.error`（进 `~/.hermes/logs/desktop.log`，前缀 `[<plugin id>] built for Hermes Desktop >=1.0.8 <2.0.0, this is …`）——只警告，不自动停用。
+- **依赖的 DOM 契约**（Hermes Desktop 前端重构可能改动；失效时先是「某块效果没了」，不会崩）：
+
+  | 插件 | 依赖的契约 |
+  |---|---|
+  | auto-fold | `[data-slot="agent-group"]`（`aria-current`）+ `[data-slot="agent-heading"]` 内 `button[aria-expanded]:not([aria-haspopup])` |
+  | work-fold | `[data-slot="aui_response-group"]`、`aui_thinking-disclosure`、`tool-block`、`aui_response-loading`、`aui_turn-activity`、`aui_turn-work-summary`、`data-message-streaming`、`data-prolonged`、`aui_error-card`、`activity-timer`、`text-destructive` |
+  | items-fold | `section.portal-overview-section[data-section="items"]` 的 `.portal-overview-card` / `.portal-overview-row` / `.portal-overview-filter-chip` |
+  | machine-icons | `[data-slot="gateway-heading"]` 的 `.portal-machine-name` |
+  | agent-pulse | `[data-slot="agent-group"]` 卡片、`[data-slot="rail-plugins"]`、`[data-slot="collapsed-live-rollup"]`、侧栏 session-status 标记 |
+  | panel-width | localStorage `hermes.desktop.layoutTree.v2*`、`--developer-tool-panel-width`、`preview-tile:*`、`portal-overview` / `terminal` / `review` |
+  | quiet-toggle | `KEYBINDS_AREA` / `PALETTE_AREA`（SDK 正式接口）+ 其它插件读的 `<html data-quiet-off>` |
+  | quiet（主题） | `THEMES_AREA`（SDK 正式接口，不依赖 DOM） |
+
+- **升级后自检**：看 `~/.hermes/logs/desktop.log` 有没有 `[...] built for Hermes Desktop` 或 `[plugins] ... failed to register`；或直接看效果还在不在。
+- **回退**：Capabilities → Plugins 里关掉对应插件就回到 app 原生样子（插件只加 DOM 属性 / 样式，关掉即撤）；要回旧版就按旧 release 的 sha 重装（`install_desktop_plugin('chenweil/hermes-quiet-theme#<name>', ref='<旧 sha>', force=True)`），历史版本见 Releases。
 
 ## auto-fold 行为
 
@@ -108,3 +131,12 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 - 效果：默认最窄；开 Browser、开文件预览（Markdown 等）、开 artifact、把 terminal / review 调到最前 → 自动 820px；它们都关掉只剩 Overview → 自动缩回 280px。
 - 宽度变化带 450ms ease-in-out 动画：插件注入 CSS `[style*="--developer-tool-panel-width"] { transition: flex-basis 450ms cubic-bezier(0.65, 0, 0.35, 1) }`（track 的 inline style 就是 `flex: 0 1 var(--developer-tool-panel-width, …)`，改 CSS 变量即自动过渡）；`prefers-reduced-motion` 下禁用动画。
 - 丝滑的关键：过渡期间把聊天区（flex:1 的 workspace group）宽度「冻住」（`width/minWidth/maxWidth = 当前 px`，track `overflow: hidden`），否则每帧都要重排整个聊天 → 帧耗时 ~100ms，动画只剩 3 帧（顿挫）。动画结束（ANIM_MS+80ms）后解冻，聊天一次性重排到新宽度。
+
+## quiet-toggle 行为
+
+- **全局安静模式**：一个快捷键在「折叠（默认）」⇄「全部展开（app 原生）」之间切换。
+  - 安静 ON：work-fold / auto-fold / items-fold 照常折叠；
+  - 安静 OFF：这三个插件停止折叠——过程行原样显示、侧栏按 app 自己的状态（不强制）、Overview 项目列表全量（没有「显示全部」按钮）。
+- 状态 = localStorage `hermes.quiet.off`（`'1'` = off）+ `<html data-quiet-off>` 属性（其它插件 sync 时读这个属性）。quiet-toggle 在 register 时从 localStorage 画出属性，切换时写 localStorage + 画属性 + `window.dispatchEvent(new CustomEvent('hermes-quiet-change'))`；三个折叠插件监听 `hermes-quiet-change` 立刻 resync。所有窗口共享同一份 localStorage，还用 `storage` 事件跟着同步。
+- 注册：`KEYBINDS_AREA`（id `quiet-toggle.toggle`，默认 `mod+alt+q`，设置 → 键盘快捷键 → view 里可改）＋ `PALETTE_AREA`（命令面板搜 `quiet mode`）；切换时 `host.notify` 弹 toast：`安静模式：开 — 折叠` / `安静模式：关 — 全部展开`。
+- 不影响：quiet 主题、machine-icons、agent-pulse、panel-width（它们不改信息量，只改样式/宽度/提示点）。

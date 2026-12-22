@@ -106,11 +106,42 @@ const STYLE_TEXT = `
 }
 `
 
+// Compatibility: Hermes Desktop >=1.0.8 <2.0.0 (tested 1.0.8 · a6a705983d · Electron 44).
+// Hermes' HermesPlugin export has no version field, so the range lives in this comment + the
+// README 兼容性 section; register() logs a console.error when the running app is out of it.
+const HERMES_COMPAT = '>=1.0.8 <2.0.0'
+
+const checkHermesCompat = id => {
+  try {
+    const pending = window.hermesDesktop?.getVersion?.()
+
+    if (pending && typeof pending.then === 'function') {
+      pending
+        .then(info => {
+          const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(info?.appVersion || ''))
+          const v = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+          const outside = v && (v[0] > 1 || (v[0] === 1 && v[1] === 0 && v[2] < 8))
+
+          if (outside) {
+            console.error(
+              `[${id}] built for Hermes Desktop ${HERMES_COMPAT}, this is ${info.appVersion} — the DOM contract may have changed; check README 兼容性 / update the plugin`
+            )
+          }
+        })
+        .catch(() => {})
+    }
+  } catch {
+    // version probe is best-effort
+  }
+}
+
 export default {
   id: 'panel-width',
   name: 'Panel width: narrow side panel, widen while a preview or tool needs the room',
 
   register(ctx) {
+    checkHermesCompat('panel-width')
+
     let mode = null
     let disposed = false
     let frozen = null

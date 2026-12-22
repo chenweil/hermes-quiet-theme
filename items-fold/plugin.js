@@ -29,11 +29,42 @@ const CSS = `
 .${MORE_CLASS} { min-width: 1.75rem; justify-content: center; }
 `
 
+// Compatibility: Hermes Desktop >=1.0.8 <2.0.0 (tested 1.0.8 · a6a705983d · Electron 44).
+// Hermes' HermesPlugin export has no version field, so the range lives in this comment + the
+// README 兼容性 section; register() logs a console.error when the running app is out of it.
+const HERMES_COMPAT = '>=1.0.8 <2.0.0'
+
+const checkHermesCompat = id => {
+  try {
+    const pending = window.hermesDesktop?.getVersion?.()
+
+    if (pending && typeof pending.then === 'function') {
+      pending
+        .then(info => {
+          const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(info?.appVersion || ''))
+          const v = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+          const outside = v && (v[0] > 1 || (v[0] === 1 && v[1] === 0 && v[2] < 8))
+
+          if (outside) {
+            console.error(
+              `[${id}] built for Hermes Desktop ${HERMES_COMPAT}, this is ${info.appVersion} — the DOM contract may have changed; check README 兼容性 / update the plugin`
+            )
+          }
+        })
+        .catch(() => {})
+    }
+  } catch {
+    // version probe is best-effort
+  }
+}
+
 export default {
   id: 'items-fold',
   name: 'Fold the Overview items list',
 
   register(ctx) {
+    checkHermesCompat('items-fold')
+
     let disposed = false
     let cancelTimer = null
 
@@ -51,6 +82,28 @@ export default {
 
     function sync() {
       if (disposed) {
+        return
+      }
+
+      // Quiet mode off (quiet-toggle): take our folds off the Overview list.
+      if (document.documentElement.hasAttribute('data-quiet-off')) {
+        for (const section of document.querySelectorAll('section.portal-overview-section[data-section="items"]')) {
+          section.removeAttribute(ROOT_ATTR)
+          section.removeAttribute(CHIPS_ATTR)
+
+          for (const el of section.querySelectorAll('.' + SHOW_ALL_CLASS)) {
+            el.remove()
+          }
+
+          for (const el of section.querySelectorAll('.' + MORE_CLASS)) {
+            el.remove()
+          }
+
+          for (const el of section.querySelectorAll(`[${EXTRA_ATTR}]`)) {
+            el.removeAttribute(EXTRA_ATTR)
+          }
+        }
+
         return
       }
 
@@ -253,6 +306,9 @@ export default {
     }
 
     document.addEventListener('click', onClick, true)
+
+    // quiet-toggle flipped the global quiet mode: resync now.
+    ctx.addEventListener(window, 'hermes-quiet-change', () => schedule(0))
 
     const observer = new MutationObserver(() => schedule())
 
