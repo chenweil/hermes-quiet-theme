@@ -282,7 +282,11 @@ export default {
           const info = {
             profile: props.agent.profile,
             connectionId: props.agent.connectionId ?? null,
-            label: props.agent.label ?? props.agent.profile
+            label: props.agent.label ?? props.agent.profile,
+            targetProfile:
+              typeof props.agent.targetProfile === 'string' && props.agent.targetProfile
+                ? props.agent.targetProfile
+                : props.agent.profile
           }
 
           infoCache.set(btn, info)
@@ -591,7 +595,8 @@ export default {
       event.preventDefault()
       event.stopPropagation()
 
-      const tabs = railTabs.get(target.getAttribute('data-agent-profile')) || []
+      const key = target.getAttribute('data-agent-profile') || ''
+      const tabs = railTabs.get(key) || []
 
       if (!tabs.length) {
         return
@@ -611,7 +616,19 @@ export default {
       }
 
       try {
-        void Promise.resolve(host.openSession(next)).catch(() => {})
+        // The key is `${connectionId}::${profile}` — an open without the route
+        // lands on the launch backend and fails for a remote connection's chat.
+        const sep = key.indexOf('::')
+        const connectionId = sep > 0 ? key.slice(0, sep) : LOCAL_CONNECTION
+        const profile = sep > 0 ? key.slice(sep + 2) : key
+        const route = {
+          connectionId,
+          mode: connectionId === LOCAL_CONNECTION ? 'local' : 'remote',
+          profile,
+          targetProfile: profile
+        }
+
+        void Promise.resolve(host.openSession(next, { route })).catch(() => {})
       } catch {
         // no open door — nothing to do
       }

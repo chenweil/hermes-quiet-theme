@@ -73,9 +73,11 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 ## auto-fold 行为
 
 - **不变式**：带 `aria-current="true"` 的 agent 卡片（当前对话 / 草稿所属的 agent）保持展开；其它卡片的折叠开关若开着就点掉。手动展开别的卡片会被立即折回。
+- **当前 agent 也可以自己折叠**：点它的折叠箭头（`button.portal-agent-collapse`）或者点它自己的卡片行（`.portal-agent-chat`）→ 折叠/展开切换，折叠后 auto-fold 不会把它弹回来；换到别的 agent 后这个「手折」标记清掉。切回它时再展开。
+- **只有当前 agent 的卡片显示折叠/展开箭头**，其它卡片的箭头用 CSS 隐藏（`html:not([data-quiet-off]) [data-slot="agent-group"]:not([aria-current="true"]) … button.portal-agent-collapse { display: none }`）。安静模式关掉时这条 CSS 不生效。
 - 搜索时卡片被强制展开（开关 `disabled`），插件跳过 —— 不影响搜索。
 - 切换对话 → 焦点变化 → 自动对齐。
-- 实现：`host.state.focusedStoredSessionId` 订阅 + `MutationObserver`，通过侧栏的 `data-slot` 契约（`agent-group` / `agent-heading` 内 `button[aria-expanded]:not([aria-haspopup])`，即折叠开关，不是 Radix 的菜单触发器）点按钮，走 app 自己的 onToggle → 持久化到 `$sidebarAgentExpanded`。
+- 实现：`host.state.focusedStoredSessionId` 订阅 + `MutationObserver`，通过侧栏的 `data-slot` 契约（`agent-group` / `agent-heading` 内 `button[aria-expanded]:not([aria-haspopup])`，即折叠开关，不是 Radix 的菜单触发器）点按钮，走 app 自己的 onToggle → 持久化到 `$sidebarAgentExpanded`。用户自己的点击（`event.isTrusted`）才记录折叠意图，插件自己的 `.click()` 不算；点当前卡片行时在 capture 阶段拦下来换成 `toggle.click()`（不然那一下会开一个新对话）。
 
 ## work-fold 行为
 
@@ -112,7 +114,7 @@ cp -R quiet auto-fold work-fold machine-icons items-fold agent-pulse panel-width
 
 - **侧栏 agent 卡片**：头像右上角是「打开的对话数」pill（该 agent 未关闭的 session tab 数 + workspace 主对话），右下角一颗状态灯：绿=有会话在运行（working）、黄=有会话在等你输入（waiting）、红=该会话收到 error 事件（5 分钟 TTL）、灰=空闲。
 - **agent 身份 = `connectionId::profile`**（卡片 agent prop 里的 connectionId + profile）：本机 `local::default`（Mac）和 `tx-vm::default`（tx-vm 机器的 default agent）是两个 agent，不能按 profile 名合并。tab 归属读 tiles 记录（tile 的 `ownerRoute`，没有则看 bucket：`conn:<cid>::<profile>` 或本机 `default` 桶）；workspace 主对话的归属依次查 tiles → owner hints（`hermes.desktop.sessionOwnerHints.v1`）→ `host.state.focusedSessionOwner`。最左栏 rail 也按这个 key 出行，所以两个机器的 default agent 各有各的头像和数字。
-- **最左侧栏看板项正下方**（插在看板所在的 `[data-slot="rail-plugins"]` 滚动区末尾，紧贴看板、上面一条 `.portal-rail-divider` 分割线）：**只有「有对话（count > 0）」的 agent 才出现头像按钮，没对话的跳过**；同样的数量徽标 + 状态灯。点击 → 聚焦该 agent 的对话：当前焦点属于它就按 tab 顺序循环到下一个，否则打开第一个开放的 tab（`host.openSession`）。
+- **最左侧栏看板项正下方**（插在看板所在的 `[data-slot="rail-plugins"]` 滚动区末尾，紧贴看板、上面一条 `.portal-rail-divider` 分割线）：**只有「有对话（count > 0）」的 agent 才出现头像按钮，没对话的跳过**；同样的数量徽标 + 状态灯。点击 → 聚焦该 agent 的对话：当前焦点属于它就按 tab 顺序循环到下一个，否则打开第一个开放的 tab（`host.openSession(id, { route: { connectionId, mode: local|remote, profile, targetProfile } })` —— 必须带 route，远端连接的会话才不会开错 backend）。
 - 数据来源：localStorage 布局树（`session-tile:` 列表 + `workspace` 主对话）、session tiles（bucket → profile）、`host.request('session.active_list')` 2.5s 轮询（runtime id ↔ stored id、status）、`host.onEvent('error' | 'message.start')`、`host.state.focusedStoredSessionId / focusedSessionProfile`；agent 的 `{ profile, connectionId, label }` 从卡片按钮的 React fiber 读。
 - 头像 artwork 直接 clone 自侧栏卡片的 `AgentOrb` DOM（`outerHTML`）；卡片未挂载（机器列表折叠）时用上次记下的快照，没有快照则显示首字母圆片。
 - 实现：`MutationObserver` + document 捕获阶段委托点击；diag 写 `hermes.plugin.agent-pulse.diag`（`{ agents, rail, summary }`）。

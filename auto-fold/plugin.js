@@ -4,6 +4,13 @@
 // other agent card is collapsed, and a manual expand of another card is
 // folded straight back.
 //
+// On top of that:
+//   - the current agent can be folded by the user (its caret button, or
+//     clicking its own row) and stays folded — auto-fold does not pop it back
+//     open; the choice is dropped when another agent becomes current.
+//   - only the current agent's card shows its caret (fold/unfold) button —
+//     the other cards hide it (CSS).
+//
 // Contract used (documented data-slot hooks, no internal class names):
 //   [data-slot="agent-group"]            one agent card; aria-current="true"
 //                                         on the card owning the focused chat
@@ -59,6 +66,18 @@ export default {
     let cancelTimer = null
     let cooldownUntil = 0
     let lastDiag = ''
+    let lastCurrentCard = null
+    let userCollapsedCard = null
+
+    // Only the current agent's card shows its fold/unfold caret; the other
+    // cards hide it (their own state is collapsed anyway).
+    const style = document.createElement('style')
+    style.id = 'auto-fold-style'
+    style.textContent = `
+html:not([data-quiet-off]) [data-slot="agent-group"]:not([aria-current="true"]) [data-slot="agent-heading"] button.portal-agent-collapse { display: none !important; }
+`
+    document.head.appendChild(style)
+    ctx.onDispose(() => style.remove())
 
     const diag = value => {
       try {
@@ -134,6 +153,12 @@ export default {
         return
       }
 
+      // Another card became current → forget the user's manual collapse.
+      if (current !== lastCurrentCard) {
+        lastCurrentCard = current
+        userCollapsedCard = null
+      }
+
       const clicks = []
       const detail = []
 
@@ -148,9 +173,11 @@ export default {
         }
 
         const open = toggle.getAttribute('aria-expanded') === 'true'
-        const shouldBeOpen = card === current
+        const shouldBeOpen = card === current && userCollapsedCard !== card
 
-        detail.push(`${label}|${open ? 'open' : 'closed'}|dis=${toggle.disabled}|cur=${card === current}`)
+        detail.push(
+          `${label}|${open ? 'open' : 'closed'}|dis=${toggle.disabled}|cur=${card === current}|manual=${userCollapsedCard === card}`
+        )
 
         if (!toggle.disabled && open !== shouldBeOpen) {
           clicks.push(toggle)
@@ -197,6 +224,62 @@ export default {
     ctx.onDispose(() => observer.disconnect())
     // quiet-toggle flipped the global quiet mode: resync now.
     ctx.addEventListener(window, 'hermes-quiet-change', () => schedule(0))
+
+    // 3. Trusted clicks only: record the user's own fold choice on the current
+    //    card (auto-fold must not pop it back open), and let a click on the
+    //    current agent's own row toggle its card instead of starting a chat.
+    const onClickCapture = event => {
+      if (!event.isTrusted || disposed) {
+        return
+      }
+
+      const target = event.target instanceof Element ? event.target : null
+
+      if (!target) {
+        return
+      }
+
+      const toggle = target.closest('[data-slot="agent-heading"] button[aria-expanded]:not([aria-haspopup])')
+
+      if (toggle) {
+        const card = toggle.closest('[data-slot="agent-group"]')
+
+        if (card && card.getAttribute('aria-current') === 'true') {
+          userCollapsedCard = toggle.getAttribute('aria-expanded') === 'true' ? card : null
+          schedule(120)
+        }
+
+        return
+      }
+
+      const row = target.closest('[data-slot="agent-group"] [data-slot="agent-heading"] .portal-agent-chat')
+
+      if (!row) {
+        return
+      }
+
+      const card = row.closest('[data-slot="agent-group"]')
+
+      if (!card || card.getAttribute('aria-current') !== 'true') {
+        return
+      }
+
+      const toggleBtn = toggleOf(card)
+
+      if (!toggleBtn || toggleBtn.disabled) {
+        return
+      }
+
+      event.preventDefault()
+      event.stopPropagation()
+      userCollapsedCard = toggleBtn.getAttribute('aria-expanded') === 'true' ? card : null
+      toggleBtn.click()
+      schedule(120)
+    }
+
+    document.addEventListener('click', onClickCapture, true)
+    ctx.onDispose(() => document.removeEventListener('click', onClickCapture, true))
+
     ctx.onDispose(() => {
       disposed = true
 
